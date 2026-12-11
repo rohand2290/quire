@@ -2,6 +2,7 @@
 //! then placeholders (the page thumbnail, then the nearest cached scale), then sharp tiles.
 //! Pure and generic over the cached tile type, so it is tested without a GPU.
 
+use quire_core::tiles::tile_dest;
 use quire_core::{Frame, RectF, THUMB_SCALE_MILLI, TileKey};
 
 use crate::TileCache;
@@ -20,8 +21,44 @@ pub struct Composition {
 }
 
 pub fn compose<T>(frame: &Frame, cache: &TileCache<T>) -> Composition {
-    let _ = (frame, cache, THUMB_SCALE_MILLI);
-    Composition::default()
+    let s = frame.scale;
+    let (vw, vh) = (frame.viewport.0 * s, frame.viewport.1 * s);
+    let on_screen = |r: &RectF| r.x < vw && r.y < vh && r.x + r.w > 0.0 && r.y + r.h > 0.0;
+    let mut out = Composition::default();
+    for p in &frame.pages {
+        let rect = RectF { x: p.rect.x * s, y: p.rect.y * s, w: p.rect.w * s, h: p.rect.h * s };
+        out.pages.push(rect);
+        let mut covered = false;
+        let mut draw = |k: TileKey, out: &mut Composition| {
+            let d = tile_dest(rect, p.size, &k);
+            if on_screen(&d) {
+                out.tiles.push((k, d));
+                covered = true;
+            }
+        };
+        let thumb = TileKey { doc: p.doc, page: p.page, scale_milli: THUMB_SCALE_MILLI, col: 0, row: 0 };
+        if cache.contains(&thumb) {
+            draw(thumb, &mut out);
+        }
+        if let Some(near) = cache.nearest_scale(p.doc, p.page, p.scale_milli, THUMB_SCALE_MILLI) {
+            let mut keys = cache.keys_at(p.doc, p.page, near);
+            keys.sort_by_key(|k| (k.row, k.col));
+            for k in keys {
+                draw(k, &mut out);
+            }
+        }
+        for &k in &p.tiles {
+            if cache.contains(&k) {
+                draw(k, &mut out);
+            } else {
+                out.missing.push(k);
+            }
+        }
+        if !covered {
+            out.blank_pages += 1;
+        }
+    }
+    out
 }
 
 #[cfg(test)]
