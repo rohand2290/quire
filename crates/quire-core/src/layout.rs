@@ -6,8 +6,30 @@ use crate::RectF;
 /// aspect ratio, with `margin` px on every side, centered. Returns the zoom (px per point) and
 /// the page's destination rect in viewport coordinates (top-left origin).
 pub fn fit_page(page: (f32, f32), viewport: (f32, f32), margin: f32) -> (f32, RectF) {
-    let _ = (page, viewport, margin);
-    (0.0, RectF::default())
+    let avail = (
+        (viewport.0 - 2.0 * margin).max(0.0),
+        (viewport.1 - 2.0 * margin).max(0.0),
+    );
+    if page.0 <= 0.0 || page.1 <= 0.0 {
+        return (
+            0.0,
+            RectF {
+                x: viewport.0 / 2.0,
+                y: viewport.1 / 2.0,
+                w: 0.0,
+                h: 0.0,
+            },
+        );
+    }
+    let zoom = (avail.0 / page.0).min(avail.1 / page.1);
+    let (w, h) = (page.0 * zoom, page.1 * zoom);
+    let rect = RectF {
+        x: (viewport.0 - w) / 2.0,
+        y: (viewport.1 - h) / 2.0,
+        w,
+        h,
+    };
+    (zoom, rect)
 }
 
 #[cfg(test)]
