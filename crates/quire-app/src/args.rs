@@ -3,10 +3,23 @@
 use std::path::PathBuf;
 
 /// Files to open from `argv[1..]`. Flags (anything starting with `-`, such as the
-/// `-psn_...` or `-NSDocumentRevisionsDebugMode` arguments macOS may pass) are skipped.
+/// `-psn_...` or `-NSDocumentRevisionsDebugMode YES` arguments macOS may pass) are skipped.
+/// `-psn_...` stands alone; any other flag takes the next word as its value, following the
+/// `-Key value` convention of the NSUserDefaults argument domain.
 pub fn paths_from_args(args: impl IntoIterator<Item = String>) -> Vec<PathBuf> {
-    let _ = args.into_iter();
-    Vec::new()
+    let mut out = Vec::new();
+    let mut it = args.into_iter();
+    while let Some(a) = it.next() {
+        if a.starts_with("-psn_") {
+            continue;
+        }
+        if a.starts_with('-') {
+            it.next();
+            continue;
+        }
+        out.push(PathBuf::from(a));
+    }
+    out
 }
 
 #[cfg(test)]
