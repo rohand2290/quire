@@ -1,0 +1,135 @@
+//! Integration tests on the committed fixture PDFs (macOS only: PDFKit).
+#![cfg(target_os = "macos")]
+
+use std::path::PathBuf;
+
+use quire_pdf::{PdfDoc, PdfError, TileRect};
+
+fn fixture(name: &str) -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures").join(name)
+}
+
+fn open(name: &str) -> PdfDoc {
+    PdfDoc::open(&fixture(name)).unwrap_or_else(|e| panic!("open {name}: {e}"))
+}
+
+/// Mean RGB of a w x h block at (x, y) in an RGBA buffer `stride` pixels wide.
+fn mean(rgba: &[u8], stride: u32, x: u32, y: u32, w: u32, h: u32) -> [f32; 3] {
+    let mut sum = [0f32; 3];
+    for yy in y..y + h {
+        for xx in x..x + w {
+            let i = ((yy * stride + xx) * 4) as usize;
+            for c in 0..3 {
+                sum[c] += rgba[i + c] as f32;
+            }
+        }
+    }
+    sum.map(|s| s / (w * h) as f32)
+}
+
+#[test]
+fn missing_file_is_an_open_error() {
+    assert!(matches!(PdfDoc::open(&fixture("does-not-exist.pdf")), Err(PdfError::Open(_))));
+}
+
+#[test]
+fn truncated_file_is_an_error_not_a_panic() {
+    // PDFKit may repair or refuse a truncated file; either way it must not panic, and if it
+    // opens it must not claim more pages than the original had.
+    match PdfDoc::open(&fixture("broken.pdf")) {
+        Err(_) => {}
+        Ok(doc) => assert!(doc.page_count() <= 4),
+    }
+}
+
+#[test]
+fn rotated_has_four_pages() {
+    assert_eq!(open("rotated.pdf").page_count(), 4);
+}
+
+#[test]
+fn rotated_page_sizes_swap_for_quarter_turns() {
+    let doc = open("rotated.pdf");
+    let sizes: Vec<_> = (0..4).map(|i| {
+        let p = doc.page_info(i).unwrap();
+        (p.width, p.height, p.rotation)
+    }).collect();
+    assert_eq!(sizes, vec![
+        (612.0, 792.0, 0),
+        (792.0, 612.0, 90),
+        (612.0, 792.0, 180),
+        (792.0, 612.0, 270),
+    ]);
+}
+
+#[test]
+fn page_out_of_range_is_an_error() {
+    assert!(matches!(open("rotated.pdf").page_info(4), Err(PdfError::Page(4))));
+}
+
+#[test]
+fn render_tile_shows_every_rotated_page_upright() {
+    // Each page has a black 100 pt square in its displayed top-left corner (see fixtures README).
+    let doc = open("rotated.pdf");
+    let scale = 0.5;
+    for i in 0..4 {
+        let info = doc.page_info(i).unwrap();
+        let (w, h) = ((info.width as f64 * scale) as u32, (info.height as f64 * scale) as u32);
+        let rgba = doc.render_tile(i, scale, &TileRect { x: 0, y: 0, w, h }).unwrap();
+        assert_eq!(rgba.len(), (w * h * 4) as usize);
+        let top_left = mean(&rgba, w, 5, 5, 40, 40);
+        let top_right = mean(&rgba, w, w - 45, 5, 40, 40);
+        let bottom_left = mean(&rgba, w, 5, h - 45, 40, 40);
+        let bottom_right = mean(&rgba, w, w - 45, h - 45, 40, 40);
+        assert!(top_left.iter().all(|&c| c < 20.0), "page {i}: top-left not black: {top_left:?}");
+        for (name, c) in [("top-right", top_right), ("bottom-left", bottom_left), ("bottom-right", bottom_right)] {
+            assert!(c.iter().all(|&v| v > 235.0), "page {i}: {name} not white: {c:?}");
+        }
+    }
+}
+
+#[test]
+fn render_tile_offsets_into_the_page() {
+    // A tile starting at (50 px, 50 px) at scale 1 sees the marker's inner corner at its origin
+    // and white beyond the marker's 100 pt edge.
+    let doc = open("rotated.pdf");
+    let rgba = doc.render_tile(1, 1.0, &TileRect { x: 50, y: 50, w: 100, h: 100 }).unwrap();
+    assert!(mean(&rgba, 100, 0, 0, 40, 40).iter().all(|&c| c < 20.0));
+    assert!(mean(&rgba, 100, 60, 60, 40, 40).iter().all(|&c| c > 235.0));
+}
+
+#[test]
+fn render_tile_rows_start_at_the_top() {
+    // Row 0 of the buffer is the top of the page: the first rows are dark, the last rows white.
+    let doc = open("rotated.pdf");
+    let rgba = doc.render_tile(0, 0.25, &TileRect { x: 0, y: 0, w: 153, h: 198 }).unwrap();
+    assert!(mean(&rgba, 153, 0, 0, 20, 4).iter().all(|&c| c < 20.0));
+    assert!(mean(&rgba, 153, 0, 194, 20, 4).iter().all(|&c| c > 235.0));
+}
+
+#[test]
+fn text_paper_opens_with_letter_pages() {
+    let doc = open("text-paper.pdf");
+    assert!(doc.page_count() >= 2, "page count {}", doc.page_count());
+    let p = doc.page_info(0).unwrap();
+    assert_eq!((p.width, p.height, p.rotation), (612.0, 792.0, 0));
+}
+
+#[test]
+fn page_labels_roman_then_arabic() {
+    let doc = open("labels.pdf");
+    let labels: Vec<_> = (0..doc.page_count()).map(|i| doc.page_info(i).unwrap().label).collect();
+    let want = ["i", "ii", "iii", "1", "2", "3"].map(|s| Some(s.to_string()));
+    assert_eq!(labels, want);
+}
+
+#[test]
+fn outline_lists_top_level_headings_with_pages() {
+    let doc = open("text-paper.pdf");
+    let outline = doc.outline();
+    let titles: Vec<_> = outline.iter().map(|o| o.title.as_str()).collect();
+    assert_eq!(titles, ["1 Introduction", "2 Method", "3 Results", "4 References"]);
+    assert_eq!(outline[0].page, Some(0));
+    assert_eq!(outline[1].children.iter().map(|c| c.title.as_str()).collect::<Vec<_>>(), ["2.1 Details"]);
+    assert!(outline[0].y >= 0.0 && outline[0].y < 792.0);
+}

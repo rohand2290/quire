@@ -1,0 +1,16 @@
+[package]
+name = "quire-pdf"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[dependencies]
+quire-core.workspace = true
+thiserror.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2.workspace = true
+objc2-foundation.workspace = true
+objc2-pdf-kit.workspace = true
+objc2-core-graphics.workspace = true
+objc2-core-foundation.workspace = true

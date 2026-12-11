@@ -1,0 +1,7 @@
+[package]
+name = "quire-gpu"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[dependencies]
