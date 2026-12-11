@@ -123,12 +123,13 @@ impl App {
                 let Some(i) = self.focused_index() else {
                     return vec![];
                 };
+                self.views[i].pinching = true;
                 let zoom = self.views[i].zoom * factor as f32;
                 self.zoom_about(i, zoom, (at.0 as f64, at.1 as f64));
             }
             Event::MagnifyEnded => {
-                let _ = self.focused_index();
-                return vec![];
+                let Some(i) = self.focused_index() else { return vec![] };
+                self.views[i].pinching = false;
             }
             Event::Command { name, args, count } => {
                 if self.focused_index().is_none() {
@@ -243,7 +244,7 @@ impl App {
         let (vw, vh) = (v.viewport.0 as f64, v.viewport.1 as f64);
         let (x0, x1) = (v.scroll.0, v.scroll.0 + vw);
         let (y0, y1) = (v.scroll.1, v.scroll.1 + vh);
-        let sharp = (v.zoom as f64 * v.scale as f64 * 1000.0).round().max(1.0) as u32;
+        let sharp = sharp_scale_milli(v.zoom as f64 * v.scale as f64, v.pinching);
         let device = v.scale as f64; // device px per logical px
 
         let pages_in = |a: f64, b: f64| -> Vec<usize> {
@@ -332,6 +333,14 @@ impl App {
         }
         (wanted, quads)
     }
+}
+
+/// Device px per point (times 1000) to render sharp tiles at. While pinching, round up to the
+/// next rung of a 2^(1/4) ladder so a continuous zoom asks for a handful of scales instead of
+/// a new one every frame; rounding up keeps text from getting blurrier than the screen.
+fn sharp_scale_milli(scale: f64, pinching: bool) -> u32 {
+    let s = if pinching && scale > 0.0 { 2f64.powf((scale.log2() * 4.0 - 1e-9).ceil() / 4.0) } else { scale };
+    (s * 1000.0).round().max(1.0) as u32
 }
 
 fn focused(app: &App) -> usize {
