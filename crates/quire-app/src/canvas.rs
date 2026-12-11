@@ -14,9 +14,7 @@ use objc2_foundation::{NSObject, NSRect, NSSize};
 use quire_core::layout::fit_page;
 use quire_gpu::{Gpu, PageQuad, PageTexture};
 use quire_pdf::{PdfDoc, TileRect};
-use raw_window_handle::{
-    AppKitDisplayHandle, AppKitWindowHandle, RawDisplayHandle, RawWindowHandle,
-};
+use raw_window_handle::{AppKitDisplayHandle, AppKitWindowHandle, RawDisplayHandle, RawWindowHandle};
 
 const SURFACE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Bgra8UnormSrgb;
 /// `default-bg` until the config arrives in M2 (#1d2021).
@@ -30,11 +28,7 @@ thread_local! {
 
 fn srgb_to_linear(c: u8) -> f64 {
     let c = c as f64 / 255.0;
-    if c <= 0.04045 {
-        c / 12.92
-    } else {
-        ((c + 0.055) / 1.055).powf(2.4)
-    }
+    if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) }
 }
 
 struct Page {
@@ -92,16 +86,8 @@ define_class!(
 
 impl CanvasView {
     pub fn new(mtm: MainThreadMarker, frame: NSRect, doc: PdfDoc) -> Retained<Self> {
-        let state = CanvasState {
-            doc,
-            gpu: None,
-            surface: None,
-            configured: (0, 0),
-            page: None,
-        };
-        let this = Self::alloc(mtm).set_ivars(CanvasIvars {
-            state: RefCell::new(state),
-        });
+        let state = CanvasState { doc, gpu: None, surface: None, configured: (0, 0), page: None };
+        let this = Self::alloc(mtm).set_ivars(CanvasIvars { state: RefCell::new(state) });
         // SAFETY: NSView's designated initializer.
         let this: Retained<Self> = unsafe { msg_send![super(this), initWithFrame: frame] };
         this.setWantsLayer(true);
@@ -127,10 +113,9 @@ impl CanvasView {
                 return Some(g.clone());
             }
             let instance = INSTANCE.with(|i| i.clone());
-            let g =
-                pollster::block_on(Gpu::with_instance(instance, Some(&surface), SURFACE_FORMAT))
-                    .map_err(|e| log::error!("gpu: {e}"))
-                    .ok()?;
+            let g = pollster::block_on(Gpu::with_instance(instance, Some(&surface), SURFACE_FORMAT))
+                .map_err(|e| log::error!("gpu: {e}"))
+                .ok()?;
             Some(cell.get_or_init(|| Rc::new(g)).clone())
         })?;
         st.surface = Some(surface);
@@ -145,10 +130,7 @@ impl CanvasView {
         }
         let bounds = self.bounds();
         let scale = self.window().map(|w| w.backingScaleFactor()).unwrap_or(2.0);
-        let px = (
-            (bounds.size.width * scale).round() as u32,
-            (bounds.size.height * scale).round() as u32,
-        );
+        let px = ((bounds.size.width * scale).round() as u32, (bounds.size.height * scale).round() as u32);
         if px.0 == 0 || px.1 == 0 {
             return;
         }
@@ -171,24 +153,13 @@ impl CanvasView {
         let (zoom, dest) = fit_page((info.width, info.height), (px.0 as f32, px.1 as f32), 0.0);
         let max = gpu.device.limits().max_texture_dimension_2d as f32;
         let tex_scale = zoom.min(max / info.width).min(max / info.height) as f64;
-        let tex_px = (
-            (info.width as f64 * tex_scale).ceil() as u32,
-            (info.height as f64 * tex_scale).ceil() as u32,
-        );
+        let tex_px = ((info.width as f64 * tex_scale).ceil() as u32, (info.height as f64 * tex_scale).ceil() as u32);
         if st.page.as_ref().map(|p| p.px) != Some(tex_px) && tex_px.0 > 0 && tex_px.1 > 0 {
-            let tile = TileRect {
-                x: 0,
-                y: 0,
-                w: tex_px.0,
-                h: tex_px.1,
-            };
+            let tile = TileRect { x: 0, y: 0, w: tex_px.0, h: tex_px.1 };
             match st.doc.render_tile(0, tex_scale, &tile) {
                 Ok(rgba) => {
                     let texture = PageTexture::upload(&gpu, tex_px.0, tex_px.1, &rgba);
-                    st.page = Some(Page {
-                        px: tex_px,
-                        texture,
-                    });
+                    st.page = Some(Page { px: tex_px, texture });
                 }
                 Err(e) => log::error!("render page 1: {e}"),
             }
@@ -196,8 +167,7 @@ impl CanvasView {
 
         let surface = st.surface.as_ref().expect("surface");
         let frame = match surface.get_current_texture() {
-            wgpu::CurrentSurfaceTexture::Success(f)
-            | wgpu::CurrentSurfaceTexture::Suboptimal(f) => f,
+            wgpu::CurrentSurfaceTexture::Success(f) | wgpu::CurrentSurfaceTexture::Suboptimal(f) => f,
             other => {
                 log::warn!("skipping frame: {other:?}");
                 st.configured = (0, 0);
@@ -205,20 +175,8 @@ impl CanvasView {
             }
         };
         let view = frame.texture.create_view(&Default::default());
-        let clear = [
-            srgb_to_linear(DEFAULT_BG[0]),
-            srgb_to_linear(DEFAULT_BG[1]),
-            srgb_to_linear(DEFAULT_BG[2]),
-            1.0,
-        ];
-        let quads: Vec<PageQuad> = st
-            .page
-            .iter()
-            .map(|p| PageQuad {
-                texture: &p.texture,
-                dest,
-            })
-            .collect();
+        let clear = [srgb_to_linear(DEFAULT_BG[0]), srgb_to_linear(DEFAULT_BG[1]), srgb_to_linear(DEFAULT_BG[2]), 1.0];
+        let quads: Vec<PageQuad> = st.page.iter().map(|p| PageQuad { texture: &p.texture, dest }).collect();
         gpu.draw(&view, (px.0 as f32, px.1 as f32), clear, &quads);
         gpu.queue.present(frame);
     }

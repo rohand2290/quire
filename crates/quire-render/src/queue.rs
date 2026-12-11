@@ -16,10 +16,7 @@ impl Queue {
     /// tiles no longer listed are dropped (cancelled) unless already in flight.
     pub fn want(&mut self, tiles: Vec<TileKey>) {
         let mut seen = HashSet::with_capacity(tiles.len());
-        self.wanted = tiles
-            .into_iter()
-            .filter(|k| !self.in_flight.contains(k) && seen.insert(*k))
-            .collect();
+        self.wanted = tiles.into_iter().filter(|k| !self.in_flight.contains(k) && seen.insert(*k)).collect();
     }
 
     /// The most important tile nobody is rendering; it is marked in flight.
@@ -51,23 +48,14 @@ mod tests {
     use super::*;
 
     fn k(page: u32) -> TileKey {
-        TileKey {
-            doc: 0,
-            page,
-            scale_milli: 1000,
-            col: 0,
-            row: 0,
-        }
+        TileKey { doc: 0, page, scale_milli: 1000, col: 0, row: 0 }
     }
 
     #[test]
     fn takes_in_priority_order() {
         let mut q = Queue::default();
         q.want(vec![k(3), k(1), k(2)]);
-        assert_eq!(
-            (q.take(), q.take(), q.take(), q.take()),
-            (Some(k(3)), Some(k(1)), Some(k(2)), None)
-        );
+        assert_eq!((q.take(), q.take(), q.take(), q.take()), (Some(k(3)), Some(k(1)), Some(k(2)), None));
     }
 
     #[test]
@@ -75,10 +63,7 @@ mod tests {
         let mut q = Queue::default();
         q.want(vec![k(1), k(2), k(3)]);
         q.want(vec![k(7), k(3)]);
-        assert_eq!(
-            (q.take(), q.take(), q.take()),
-            (Some(k(7)), Some(k(3)), None)
-        );
+        assert_eq!((q.take(), q.take(), q.take()), (Some(k(7)), Some(k(3)), None));
     }
 
     #[test]

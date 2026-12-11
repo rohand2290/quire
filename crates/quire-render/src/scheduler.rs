@@ -66,28 +66,20 @@ impl Scheduler {
     pub fn new(workers: usize, factory: RendererFactory, wake: Wake) -> Self {
         let workers = workers.max(1);
         let inner = Arc::new(Inner {
-            state: Mutex::new(Shared {
-                ctl: (0..workers).map(|_| VecDeque::new()).collect(),
-                ..Default::default()
-            }),
+            state: Mutex::new(Shared { ctl: (0..workers).map(|_| VecDeque::new()).collect(), ..Default::default() }),
             work: Condvar::new(),
         });
         let (tx, done) = crossbeam_channel::unbounded();
         let threads = (0..workers)
             .map(|n| {
-                let (inner, tx, factory, wake) =
-                    (inner.clone(), tx.clone(), factory.clone(), wake.clone());
+                let (inner, tx, factory, wake) = (inner.clone(), tx.clone(), factory.clone(), wake.clone());
                 std::thread::Builder::new()
                     .name(format!("render-{n}"))
                     .spawn(move || worker_loop(n, &inner, &tx, factory(), &*wake))
                     .expect("spawn render worker")
             })
             .collect();
-        Self {
-            inner,
-            done,
-            threads,
-        }
+        Self { inner, done, threads }
     }
 
     fn broadcast(&self, make: impl Fn() -> Ctl) {
@@ -163,10 +155,7 @@ fn worker_loop(
                 if let Err(msg) = renderer.open(doc, &path) {
                     // Every worker fails the same way; report it once.
                     if n == 0 {
-                        let _ = tx.send(Done::Error {
-                            key: None,
-                            msg: format!("{}: {msg}", path.display()),
-                        });
+                        let _ = tx.send(Done::Error { key: None, msg: format!("{}: {msg}", path.display()) });
                         wake();
                     }
                 }
@@ -175,10 +164,7 @@ fn worker_loop(
             Job::Tile(key) => {
                 let result = match renderer.render(key) {
                     Ok(tile) => Done::Tile(tile),
-                    Err(msg) => Done::Error {
-                        key: Some(key),
-                        msg,
-                    },
+                    Err(msg) => Done::Error { key: Some(key), msg },
                 };
                 // Send before finishing, so the key is never neither in flight nor delivered.
                 let _ = tx.send(result);

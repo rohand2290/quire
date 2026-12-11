@@ -6,10 +6,7 @@ use crate::{RectF, TILE, TileKey};
 /// Pixel size of a page of `size` points at `scale_milli`.
 pub fn page_px(size: (f32, f32), scale_milli: u32) -> (u32, u32) {
     let s = scale_milli as f64 / 1000.0;
-    (
-        (size.0 as f64 * s).ceil() as u32,
-        (size.1 as f64 * s).ceil() as u32,
-    )
+    ((size.0 as f64 * s).ceil() as u32, (size.1 as f64 * s).ceil() as u32)
 }
 
 /// The tile's rect in device pixels within the page rendered at the key's scale:
@@ -17,12 +14,7 @@ pub fn page_px(size: (f32, f32), scale_milli: u32) -> (u32, u32) {
 pub fn tile_rect(size: (f32, f32), key: &TileKey) -> (u32, u32, u32, u32) {
     let (pw, ph) = page_px(size, key.scale_milli);
     let (x, y) = (key.col as u32 * TILE, key.row as u32 * TILE);
-    (
-        x,
-        y,
-        TILE.min(pw.saturating_sub(x)),
-        TILE.min(ph.saturating_sub(y)),
-    )
+    (x, y, TILE.min(pw.saturating_sub(x)), TILE.min(ph.saturating_sub(y)))
 }
 
 /// Where a tile (at any scale) lands in viewport space when its page is drawn at `page_rect`
@@ -31,12 +23,7 @@ pub fn tile_dest(page_rect: RectF, size: (f32, f32), key: &TileKey) -> RectF {
     let (x, y, w, h) = tile_rect(size, key);
     // Logical px per device px of this tile: (logical px per point) / (device px per point).
     let k = page_rect.w / size.0 / (key.scale_milli as f32 / 1000.0);
-    RectF {
-        x: page_rect.x + x as f32 * k,
-        y: page_rect.y + y as f32 * k,
-        w: w as f32 * k,
-        h: h as f32 * k,
-    }
+    RectF { x: page_rect.x + x as f32 * k, y: page_rect.y + y as f32 * k, w: w as f32 * k, h: h as f32 * k }
 }
 
 #[cfg(test)]
@@ -44,13 +31,7 @@ mod tests {
     use super::*;
 
     fn key(scale_milli: u32, col: u16, row: u16) -> TileKey {
-        TileKey {
-            doc: 0,
-            page: 0,
-            scale_milli,
-            col,
-            row,
-        }
+        TileKey { doc: 0, page: 0, scale_milli, col, row }
     }
 
     #[test]
@@ -76,12 +57,7 @@ mod tests {
     #[test]
     fn tile_dest_maps_device_pixels_back_to_the_page_rect() {
         // Page drawn at 300 x 396 logical px; tile rendered at 2.5 (1530 x 1980 px).
-        let rect = RectF {
-            x: 10.0,
-            y: 20.0,
-            w: 306.0,
-            h: 396.0,
-        };
+        let rect = RectF { x: 10.0, y: 20.0, w: 306.0, h: 396.0 };
         let d = tile_dest(rect, (612.0, 792.0), &key(2500, 1, 0));
         // 1024 device px at 2.5 px/pt = 409.6 pt; the page is drawn at 0.5 px/pt.
         assert!((d.x - (10.0 + 204.8)).abs() < 1e-3, "{d:?}");

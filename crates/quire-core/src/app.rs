@@ -5,8 +5,8 @@ use std::collections::HashSet;
 use crate::layout::DocLayout;
 use crate::tiles::page_px;
 use crate::{
-    DocId, Document, Effect, Event, Fit, Frame, MAX_ZOOM, MIN_ZOOM, PageQuad, RectF,
-    THUMB_SCALE_MILLI, TILE, TileKey, View,
+    DocId, Document, Effect, Event, Fit, Frame, MAX_ZOOM, MIN_ZOOM, PageQuad, RectF, THUMB_SCALE_MILLI, TILE, TileKey,
+    View,
 };
 
 /// Options the core needs. The rc file feeds these from M2; M1 uses the built-in defaults.
@@ -24,22 +24,15 @@ pub struct Settings {
 
 impl Default for Settings {
     fn default() -> Self {
-        Self {
-            scroll_step: 40.0,
-            page_padding: 1.0,
-            adjust_open: Fit::Width,
-            zoom_step: 1.1,
-        }
+        Self { scroll_step: 40.0, page_padding: 1.0, adjust_open: Fit::Width, zoom_step: 1.1 }
     }
 }
 
 pub type CommandFn = fn(&mut App, args: &[String], count: Option<u32>) -> Result<(), String>;
 
 /// Bindings, menu items and (from M2) `:` commands share this one table.
-pub static COMMANDS: &[(&str, CommandFn, &str)] = &[
-    ("zoom", cmd_zoom, "zoom <in|out|reset|PCT>"),
-    ("adjust", cmd_adjust, "adjust <width|page|none>"),
-];
+pub static COMMANDS: &[(&str, CommandFn, &str)] =
+    &[("zoom", cmd_zoom, "zoom <in|out|reset|PCT>"), ("adjust", cmd_adjust, "adjust <width|page|none>")];
 
 pub struct App {
     pub settings: Settings,
@@ -84,11 +77,7 @@ impl App {
 
     pub fn handle(&mut self, ev: Event) -> Vec<Effect> {
         match ev {
-            Event::Resize {
-                width,
-                height,
-                scale,
-            } => {
+            Event::Resize { width, height, scale } => {
                 let old = self.viewport;
                 self.viewport = (width, height);
                 self.scale = scale;
@@ -123,11 +112,7 @@ impl App {
                 let Some(i) = self.focused_index() else {
                     return vec![];
                 };
-                let k = if precise {
-                    1.0
-                } else {
-                    self.settings.scroll_step
-                };
+                let k = if precise { 1.0 } else { self.settings.scroll_step };
                 let v = &mut self.views[i];
                 v.scroll.0 -= dx * k;
                 v.scroll.1 -= dy * k;
@@ -161,15 +146,8 @@ impl App {
     }
 
     pub fn frame(&self) -> Frame {
-        let pages = self
-            .focused_index()
-            .map(|i| self.plan(i).1)
-            .unwrap_or_default();
-        Frame {
-            viewport: self.viewport,
-            scale: self.scale,
-            pages,
-        }
+        let pages = self.focused_index().map(|i| self.plan(i).1).unwrap_or_default();
+        Frame { viewport: self.viewport, scale: self.scale, pages }
     }
 
     fn focused_index(&self) -> Option<usize> {
@@ -206,16 +184,9 @@ impl App {
         let v = &mut self.views[i];
         let (vw, vh) = (v.viewport.0 as f64, v.viewport.1 as f64);
         let axis = |pos: f64, doc: f64, view: f64| {
-            if doc <= view {
-                (doc - view) / 2.0
-            } else {
-                pos.clamp(0.0, doc - view)
-            }
+            if doc <= view { (doc - view) / 2.0 } else { pos.clamp(0.0, doc - view) }
         };
-        v.scroll = (
-            axis(v.scroll.0, l.width, vw),
-            axis(v.scroll.1, l.height, vh),
-        );
+        v.scroll = (axis(v.scroll.0, l.width, vw), axis(v.scroll.1, l.height, vh));
     }
 
     /// The page spot under viewport point `(px, py)`.
@@ -226,22 +197,14 @@ impl App {
         let page = l.page_at_y(dy);
         let [x, y, w, h] = *l.pages.get(page)?;
         let frac = |d: f64, o: f64, s: f64| if s > 0.0 { (d - o) / s } else { 0.0 };
-        Some(Anchor {
-            page,
-            fx: frac(dx, x, w),
-            fy: frac(dy, y, h),
-        })
+        Some(Anchor { page, fx: frac(dx, x, w), fy: frac(dy, y, h) })
     }
 
     /// Scroll so the anchored page spot sits under viewport point `(px, py)`.
     fn restore(&mut self, i: usize, anchor: Option<Anchor>, px: f64, py: f64) {
         if let Some(a) = anchor {
             let l = self.layout(i);
-            if let Some([x, y, w, h]) = l
-                .pages
-                .get(a.page.min(l.pages.len().saturating_sub(1)))
-                .copied()
-            {
+            if let Some([x, y, w, h]) = l.pages.get(a.page.min(l.pages.len().saturating_sub(1))).copied() {
                 self.views[i].scroll = (x + a.fx * w - px, y + a.fy * h - py);
             }
         }
@@ -292,13 +255,7 @@ impl App {
             }
             out
         };
-        let thumb = |p: usize| TileKey {
-            doc: doc.id,
-            page: p as u32,
-            scale_milli: THUMB_SCALE_MILLI,
-            col: 0,
-            row: 0,
-        };
+        let thumb = |p: usize| TileKey { doc: doc.id, page: p as u32, scale_milli: THUMB_SCALE_MILLI, col: 0, row: 0 };
         // Sharp tiles of page p that intersect the document-space region.
         let tiles_in = |p: usize, (rx0, rx1): (f64, f64), (ry0, ry1): (f64, f64)| -> Vec<TileKey> {
             let [px, py, pw, ph] = l.pages[p];
@@ -352,12 +309,7 @@ impl App {
                 doc: doc.id,
                 page: p as u32,
                 size: (info.width, info.height),
-                rect: RectF {
-                    x: (px - x0) as f32,
-                    y: (py - y0) as f32,
-                    w: pw as f32,
-                    h: ph as f32,
-                },
+                rect: RectF { x: (px - x0) as f32, y: (py - y0) as f32, w: pw as f32, h: ph as f32 },
                 scale_milli: sharp,
                 tiles,
             });
@@ -378,8 +330,7 @@ impl App {
 }
 
 fn focused(app: &App) -> usize {
-    app.focused_index()
-        .expect("commands run only with a document open")
+    app.focused_index().expect("commands run only with a document open")
 }
 
 fn cmd_zoom(app: &mut App, args: &[String], _count: Option<u32>) -> Result<(), String> {

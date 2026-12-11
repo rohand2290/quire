@@ -11,11 +11,7 @@ pub struct TileCache<T> {
 
 impl<T> TileCache<T> {
     pub fn new(budget_bytes: usize) -> Self {
-        Self {
-            lru: lru::LruCache::unbounded(),
-            bytes: 0,
-            budget: budget_bytes,
-        }
+        Self { lru: lru::LruCache::unbounded(), bytes: 0, budget: budget_bytes }
     }
 
     pub fn bytes(&self) -> usize {
@@ -55,13 +51,7 @@ impl<T> TileCache<T> {
 
     /// For a placeholder: the cached scale of this page closest to `target` (by ratio), not
     /// counting `target` itself or `exclude` (the thumbnail scale, drawn separately).
-    pub fn nearest_scale(
-        &self,
-        doc: DocId,
-        page: PageIndex,
-        target: u32,
-        exclude: u32,
-    ) -> Option<u32> {
+    pub fn nearest_scale(&self, doc: DocId, page: PageIndex, target: u32, exclude: u32) -> Option<u32> {
         let ratio = |s: u32| {
             let r = s as f64 / target.max(1) as f64;
             if r >= 1.0 { r } else { 1.0 / r }
@@ -69,12 +59,7 @@ impl<T> TileCache<T> {
         self.lru
             .iter()
             .map(|(k, _)| k)
-            .filter(|k| {
-                k.doc == doc
-                    && k.page == page
-                    && k.scale_milli != target
-                    && k.scale_milli != exclude
-            })
+            .filter(|k| k.doc == doc && k.page == page && k.scale_milli != target && k.scale_milli != exclude)
             .map(|k| k.scale_milli)
             .min_by(|a, b| ratio(*a).total_cmp(&ratio(*b)))
     }
@@ -90,12 +75,7 @@ impl<T> TileCache<T> {
 
     /// Drop every tile of a document (closed or reloaded).
     pub fn remove_doc(&mut self, doc: DocId) {
-        let keys: Vec<_> = self
-            .lru
-            .iter()
-            .map(|(k, _)| *k)
-            .filter(|k| k.doc == doc)
-            .collect();
+        let keys: Vec<_> = self.lru.iter().map(|(k, _)| *k).filter(|k| k.doc == doc).collect();
         for k in keys {
             if let Some((_, b)) = self.lru.pop(&k) {
                 self.bytes -= b;
@@ -109,13 +89,7 @@ mod tests {
     use super::*;
 
     fn k(page: u32, scale_milli: u32, col: u16) -> TileKey {
-        TileKey {
-            doc: 0,
-            page,
-            scale_milli,
-            col,
-            row: 0,
-        }
+        TileKey { doc: 0, page, scale_milli, col, row: 0 }
     }
 
     #[test]
@@ -135,13 +109,8 @@ mod tests {
         c.insert(k(2, 1000, 0), 2, 10);
         c.get(&k(0, 1000, 0)); // page 0 is now the most recent
         c.insert(k(3, 1000, 0), 3, 10);
-        assert!(
-            !c.contains(&k(1, 1000, 0)),
-            "page 1 was least recently used"
-        );
-        assert!(
-            c.contains(&k(0, 1000, 0)) && c.contains(&k(2, 1000, 0)) && c.contains(&k(3, 1000, 0))
-        );
+        assert!(!c.contains(&k(1, 1000, 0)), "page 1 was least recently used");
+        assert!(c.contains(&k(0, 1000, 0)) && c.contains(&k(2, 1000, 0)) && c.contains(&k(3, 1000, 0)));
         assert_eq!(c.bytes(), 30);
     }
 
@@ -163,11 +132,7 @@ mod tests {
         // 2200/1000 = 2.2, 4000/2200 = 1.82: 4000 is closer by ratio.
         assert_eq!(c.nearest_scale(0, 5, 2200, 300), Some(4000));
         assert_eq!(c.nearest_scale(0, 5, 1100, 300), Some(1000));
-        assert_eq!(
-            c.nearest_scale(0, 5, 4000, 300),
-            Some(1000),
-            "the target scale itself is not a placeholder"
-        );
+        assert_eq!(c.nearest_scale(0, 5, 4000, 300), Some(1000), "the target scale itself is not a placeholder");
         assert_eq!(c.nearest_scale(0, 7, 1000, 300), None);
     }
 
@@ -186,14 +151,7 @@ mod tests {
     fn remove_doc_drops_its_tiles_and_bytes() {
         let mut c = TileCache::new(1000);
         c.insert(k(0, 1000, 0), (), 10);
-        c.insert(
-            TileKey {
-                doc: 9,
-                ..k(0, 1000, 0)
-            },
-            (),
-            5,
-        );
+        c.insert(TileKey { doc: 9, ..k(0, 1000, 0) }, (), 5);
         c.remove_doc(0);
         assert_eq!((c.len(), c.bytes()), (1, 5));
     }

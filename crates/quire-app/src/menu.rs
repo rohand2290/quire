@@ -6,12 +6,7 @@ use objc2::{MainThreadMarker, MainThreadOnly, sel};
 use objc2_app_kit::{NSApplication, NSEventModifierFlags, NSMenu, NSMenuItem};
 use objc2_foundation::NSString;
 
-fn item(
-    mtm: MainThreadMarker,
-    title: &str,
-    action: Option<Sel>,
-    key: &str,
-) -> Retained<NSMenuItem> {
+fn item(mtm: MainThreadMarker, title: &str, action: Option<Sel>, key: &str) -> Retained<NSMenuItem> {
     // SAFETY: the actions are standard responder-chain selectors or ones AppDelegate implements.
     unsafe {
         NSMenuItem::initWithTitle_action_keyEquivalent(
@@ -23,12 +18,7 @@ fn item(
     }
 }
 
-fn submenu(
-    mtm: MainThreadMarker,
-    bar: &NSMenu,
-    title: &str,
-    items: &[Retained<NSMenuItem>],
-) -> Retained<NSMenu> {
+fn submenu(mtm: MainThreadMarker, bar: &NSMenu, title: &str, items: &[Retained<NSMenuItem>]) -> Retained<NSMenu> {
     let menu = NSMenu::initWithTitle(NSMenu::alloc(mtm), &NSString::from_str(title));
     for i in items {
         menu.addItem(i);
@@ -57,24 +47,16 @@ pub fn install_main_menu(mtm: MainThreadMarker) {
         mtm,
         &bar,
         "File",
-        &[
-            item(mtm, "Open…", Some(sel!(openDocument:)), "o"),
-            item(mtm, "Close", Some(sel!(performClose:)), "w"),
-        ],
+        &[item(mtm, "Open…", Some(sel!(openDocument:)), "o"), item(mtm, "Close", Some(sel!(performClose:)), "w")],
     );
     let full = item(mtm, "Enter Full Screen", Some(sel!(toggleFullScreen:)), "f");
-    full.setKeyEquivalentModifierMask(
-        NSEventModifierFlags::Control | NSEventModifierFlags::Command,
-    );
+    full.setKeyEquivalentModifierMask(NSEventModifierFlags::Control | NSEventModifierFlags::Command);
     submenu(mtm, &bar, "View", &[full]);
     let window = submenu(
         mtm,
         &bar,
         "Window",
-        &[
-            item(mtm, "Minimize", Some(sel!(performMiniaturize:)), "m"),
-            item(mtm, "Zoom", Some(sel!(performZoom:)), ""),
-        ],
+        &[item(mtm, "Minimize", Some(sel!(performMiniaturize:)), "m"), item(mtm, "Zoom", Some(sel!(performZoom:)), "")],
     );
 
     app.setMainMenu(Some(&bar));

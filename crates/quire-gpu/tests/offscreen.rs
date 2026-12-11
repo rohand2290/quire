@@ -10,11 +10,7 @@ const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
 fn target(gpu: &Gpu) -> (wgpu::Texture, wgpu::TextureView) {
     let target = gpu.device.create_texture(&wgpu::TextureDescriptor {
         label: Some("target"),
-        size: wgpu::Extent3d {
-            width: W,
-            height: H,
-            depth_or_array_layers: 1,
-        },
+        size: wgpu::Extent3d { width: W, height: H, depth_or_array_layers: 1 },
         mip_level_count: 1,
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,
@@ -46,18 +42,11 @@ fn read_back(gpu: &Gpu, target: &wgpu::Texture) -> Vec<u8> {
                 rows_per_image: Some(H),
             },
         },
-        wgpu::Extent3d {
-            width: W,
-            height: H,
-            depth_or_array_layers: 1,
-        },
+        wgpu::Extent3d { width: W, height: H, depth_or_array_layers: 1 },
     );
     gpu.queue.submit([enc.finish()]);
-    buf.slice(..)
-        .map_async(wgpu::MapMode::Read, |r| r.expect("map"));
-    gpu.device
-        .poll(wgpu::PollType::wait_indefinitely())
-        .expect("poll");
+    buf.slice(..).map_async(wgpu::MapMode::Read, |r| r.expect("map"));
+    gpu.device.poll(wgpu::PollType::wait_indefinitely()).expect("poll");
     buf.slice(..).get_mapped_range().expect("mapped").to_vec()
 }
 
@@ -72,41 +61,13 @@ fn page_quad_draws_texture_over_clear_color() {
     let (target, view) = target(&gpu);
     // A 2 x 1 texture: red on the left, green on the right.
     let tex = PageTexture::upload(&gpu, 2, 1, &[255, 0, 0, 255, 0, 255, 0, 255]);
-    let quads = [PageQuad {
-        texture: &tex,
-        dest: RectF {
-            x: 0.0,
-            y: 0.0,
-            w: 32.0,
-            h: 32.0,
-        },
-    }];
-    gpu.draw(
-        &view,
-        (W as f32, H as f32),
-        [0.0, 0.0, 1.0, 1.0],
-        &Scene {
-            under: &[],
-            tiles: &quads,
-        },
-    );
+    let quads = [PageQuad { texture: &tex, dest: RectF { x: 0.0, y: 0.0, w: 32.0, h: 32.0 } }];
+    gpu.draw(&view, (W as f32, H as f32), [0.0, 0.0, 1.0, 1.0], &Scene { under: &[], tiles: &quads });
 
     let rgba = read_back(&gpu, &target);
-    assert_eq!(
-        px(&rgba, 2, 16),
-        [255, 0, 0, 255],
-        "left of quad is the texture's red texel"
-    );
-    assert_eq!(
-        px(&rgba, 29, 16),
-        [0, 255, 0, 255],
-        "right of quad is the texture's green texel"
-    );
-    assert_eq!(
-        px(&rgba, 48, 16),
-        [0, 0, 255, 255],
-        "outside the quad is the clear color"
-    );
+    assert_eq!(px(&rgba, 2, 16), [255, 0, 0, 255], "left of quad is the texture's red texel");
+    assert_eq!(px(&rgba, 29, 16), [0, 255, 0, 255], "right of quad is the texture's green texel");
+    assert_eq!(px(&rgba, 48, 16), [0, 0, 255, 255], "outside the quad is the clear color");
 }
 
 #[test]
@@ -115,47 +76,11 @@ fn solid_rects_draw_under_tiles() {
     let (target, view) = target(&gpu);
     let tex = PageTexture::upload(&gpu, 1, 1, &[255, 0, 0, 255]);
     // A white page background over the whole right half, and a red tile over its left half.
-    let under = [(
-        RectF {
-            x: 32.0,
-            y: 0.0,
-            w: 32.0,
-            h: 32.0,
-        },
-        [1.0, 1.0, 1.0, 1.0],
-    )];
-    let quads = [PageQuad {
-        texture: &tex,
-        dest: RectF {
-            x: 32.0,
-            y: 0.0,
-            w: 16.0,
-            h: 32.0,
-        },
-    }];
-    gpu.draw(
-        &view,
-        (W as f32, H as f32),
-        [0.0, 0.0, 0.0, 1.0],
-        &Scene {
-            under: &under,
-            tiles: &quads,
-        },
-    );
+    let under = [(RectF { x: 32.0, y: 0.0, w: 32.0, h: 32.0 }, [1.0, 1.0, 1.0, 1.0])];
+    let quads = [PageQuad { texture: &tex, dest: RectF { x: 32.0, y: 0.0, w: 16.0, h: 32.0 } }];
+    gpu.draw(&view, (W as f32, H as f32), [0.0, 0.0, 0.0, 1.0], &Scene { under: &under, tiles: &quads });
     let rgba = read_back(&gpu, &target);
-    assert_eq!(
-        px(&rgba, 10, 16),
-        [0, 0, 0, 255],
-        "clear color left of the page"
-    );
-    assert_eq!(
-        px(&rgba, 40, 16),
-        [255, 0, 0, 255],
-        "tile drawn over the page background"
-    );
-    assert_eq!(
-        px(&rgba, 56, 16),
-        [255, 255, 255, 255],
-        "page background where no tile is"
-    );
+    assert_eq!(px(&rgba, 10, 16), [0, 0, 0, 255], "clear color left of the page");
+    assert_eq!(px(&rgba, 40, 16), [255, 0, 0, 255], "tile drawn over the page background");
+    assert_eq!(px(&rgba, 56, 16), [255, 255, 255, 255], "page background where no tile is");
 }

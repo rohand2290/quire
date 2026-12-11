@@ -10,10 +10,7 @@ use quire_pdf::PdfDoc;
 
 use crate::canvas::CanvasView;
 
-pub fn make_document_window(
-    mtm: MainThreadMarker,
-    path: &Path,
-) -> Result<Retained<NSWindow>, String> {
+pub fn make_document_window(mtm: MainThreadMarker, path: &Path) -> Result<Retained<NSWindow>, String> {
     let doc = PdfDoc::open(path).map_err(|e| format!("{}: {e}", path.display()))?;
     if doc.page_count() == 0 {
         return Err(format!("{}: document has no pages", path.display()));
@@ -23,10 +20,7 @@ pub fn make_document_window(
     // Size the window to the first page's aspect ratio, 90 % of the screen height at most.
     let visible = NSScreen::mainScreen(mtm)
         .map(|s| s.visibleFrame())
-        .unwrap_or(NSRect::new(
-            NSPoint::new(0.0, 0.0),
-            NSSize::new(1440.0, 900.0),
-        ));
+        .unwrap_or(NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(1440.0, 900.0)));
     let h = (visible.size.height * 0.9).min(1100.0);
     let w = (h * first.width as f64 / first.height as f64).min(visible.size.width * 0.9);
     let frame = NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(w, h));
@@ -49,15 +43,10 @@ pub fn make_document_window(
     // SAFETY: the delegate keeps a Retained<NSWindow>, so AppKit must not also release it on close.
     unsafe { window.setReleasedWhenClosed(false) };
 
-    let name = path
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_default();
+    let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     window.setTitle(&NSString::from_str(&name));
     let abs = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
-    window.setRepresentedURL(Some(&NSURL::fileURLWithPath(&NSString::from_str(
-        &abs.to_string_lossy(),
-    ))));
+    window.setRepresentedURL(Some(&NSURL::fileURLWithPath(&NSString::from_str(&abs.to_string_lossy()))));
 
     let canvas = CanvasView::new(mtm, frame, doc);
     window.setContentView(Some(&canvas));

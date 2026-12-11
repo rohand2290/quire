@@ -24,9 +24,7 @@ struct Fake {
 
 impl Renderer for Fake {
     fn open(&mut self, doc: DocId, path: &Path) -> Result<(), String> {
-        self.log
-            .lock()
-            .push(Call::Open(doc, path.display().to_string()));
+        self.log.lock().push(Call::Open(doc, path.display().to_string()));
         if path.ends_with("broken.pdf") {
             return Err("cannot open".into());
         }
@@ -43,12 +41,7 @@ impl Renderer for Fake {
         }
         std::thread::sleep(self.delay);
         self.log.lock().push(Call::Render(key));
-        Ok(Tile {
-            key,
-            w: 1,
-            h: 1,
-            rgba: vec![key.page as u8, 0, 0, 255],
-        })
+        Ok(Tile { key, w: 1, h: 1, rgba: vec![key.page as u8, 0, 0, 255] })
     }
 }
 
@@ -56,33 +49,18 @@ fn scheduler(workers: usize, delay_ms: u64) -> (Scheduler, Arc<Mutex<Vec<Call>>>
     let log = Arc::new(Mutex::new(Vec::new()));
     let l = log.clone();
     let factory = Arc::new(move || {
-        Box::new(Fake {
-            log: l.clone(),
-            open: HashMap::new(),
-            delay: Duration::from_millis(delay_ms),
-        }) as Box<dyn Renderer>
+        Box::new(Fake { log: l.clone(), open: HashMap::new(), delay: Duration::from_millis(delay_ms) })
+            as Box<dyn Renderer>
     });
     (Scheduler::new(workers, factory, Arc::new(|| {})), log)
 }
 
 fn k(doc: DocId, page: u32) -> TileKey {
-    TileKey {
-        doc,
-        page,
-        scale_milli: 1000,
-        col: 0,
-        row: 0,
-    }
+    TileKey { doc, page, scale_milli: 1000, col: 0, row: 0 }
 }
 
 fn collect(s: &Scheduler, n: usize) -> Vec<Done> {
-    (0..n)
-        .map(|_| {
-            s.done
-                .recv_timeout(Duration::from_secs(5))
-                .expect("result within 5 s")
-        })
-        .collect()
+    (0..n).map(|_| s.done.recv_timeout(Duration::from_secs(5)).expect("result within 5 s")).collect()
 }
 
 #[test]
@@ -92,11 +70,7 @@ fn every_worker_opens_its_own_copy() {
     s.want(vec![k(1, 0)]);
     collect(&s, 1);
     std::thread::sleep(Duration::from_millis(50));
-    let opens = log
-        .lock()
-        .iter()
-        .filter(|c| matches!(c, Call::Open(1, _)))
-        .count();
+    let opens = log.lock().iter().filter(|c| matches!(c, Call::Open(1, _))).count();
     assert_eq!(opens, 3);
 }
 
@@ -121,11 +95,7 @@ fn renders_wanted_tiles_exactly_once_and_returns_pixels() {
     assert_eq!(got, keys);
     std::thread::sleep(Duration::from_millis(50));
     assert!(s.done.try_recv().is_err(), "no extra results");
-    let renders = log
-        .lock()
-        .iter()
-        .filter(|c| matches!(c, Call::Render(_)))
-        .count();
+    let renders = log.lock().iter().filter(|c| matches!(c, Call::Render(_))).count();
     assert_eq!(renders, 20, "no duplicate work");
 }
 
@@ -164,13 +134,7 @@ fn replacing_the_wanted_set_cancels_queued_tiles() {
         })
         .collect();
     assert_eq!(pages, vec![0, 42]);
-    assert_eq!(
-        log.lock()
-            .iter()
-            .filter(|c| matches!(c, Call::Render(_)))
-            .count(),
-        2
-    );
+    assert_eq!(log.lock().iter().filter(|c| matches!(c, Call::Render(_))).count(), 2);
 }
 
 #[test]
@@ -190,13 +154,7 @@ fn close_is_delivered_to_every_worker() {
     s.open(1, "/tmp/a.pdf".into());
     s.close(1);
     std::thread::sleep(Duration::from_millis(100));
-    assert_eq!(
-        log.lock()
-            .iter()
-            .filter(|c| matches!(c, Call::Close(1)))
-            .count(),
-        2
-    );
+    assert_eq!(log.lock().iter().filter(|c| matches!(c, Call::Close(1))).count(), 2);
 }
 
 #[test]
@@ -205,11 +163,7 @@ fn wake_is_called_after_each_result() {
     let c = count.clone();
     let log = Arc::new(Mutex::new(Vec::new()));
     let factory = Arc::new(move || {
-        Box::new(Fake {
-            log: log.clone(),
-            open: HashMap::new(),
-            delay: Duration::ZERO,
-        }) as Box<dyn Renderer>
+        Box::new(Fake { log: log.clone(), open: HashMap::new(), delay: Duration::ZERO }) as Box<dyn Renderer>
     });
     let s = Scheduler::new(1, factory, Arc::new(move || *c.lock() += 1));
     s.open(1, "/tmp/a.pdf".into());

@@ -29,8 +29,8 @@ mod app {
     use objc2::runtime::{AnyObject, ProtocolObject};
     use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send};
     use objc2_app_kit::{
-        NSAlert, NSApplication, NSApplicationActivationPolicy, NSApplicationDelegate,
-        NSModalResponseOK, NSOpenPanel, NSWindow,
+        NSAlert, NSApplication, NSApplicationActivationPolicy, NSApplicationDelegate, NSModalResponseOK, NSOpenPanel,
+        NSWindow,
     };
     use objc2_foundation::{NSArray, NSNotification, NSObject, NSObjectProtocol, NSString, NSURL};
 

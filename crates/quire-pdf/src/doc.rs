@@ -4,8 +4,8 @@ use objc2::AllocAnyThread;
 use objc2::rc::Retained;
 use objc2_core_foundation::{CGPoint, CGRect, CGSize};
 use objc2_core_graphics::{
-    CGBitmapContextCreate, CGColorSpace, CGContext, CGImageAlphaInfo, CGImageByteOrderInfo,
-    CGInterpolationQuality, kCGColorSpaceSRGB,
+    CGBitmapContextCreate, CGColorSpace, CGContext, CGImageAlphaInfo, CGImageByteOrderInfo, CGInterpolationQuality,
+    kCGColorSpaceSRGB,
 };
 use objc2_foundation::{NSRect, NSString, NSURL};
 use objc2_pdf_kit::{PDFDisplayBox, PDFDocument, PDFOutline, PDFPage};
@@ -53,10 +53,7 @@ impl PdfDoc {
         if unsafe { doc.isLocked() } {
             return Err(PdfError::Locked);
         }
-        Ok(Self {
-            doc,
-            path: path.into(),
-        })
+        Ok(Self { doc, path: path.into() })
     }
 
     pub fn path(&self) -> &Path {
@@ -80,38 +77,22 @@ impl PdfDoc {
         // SAFETY: plain getters on a live page.
         let b = unsafe { page.boundsForBox(PDFDisplayBox::CropBox) };
         let rot = unsafe { page.rotation() } as i64;
-        (
-            [b.origin.x, b.origin.y, b.size.width, b.size.height],
-            rot.rem_euclid(360),
-        )
+        ([b.origin.x, b.origin.y, b.size.width, b.size.height], rot.rem_euclid(360))
     }
 
     pub fn page_info(&self, i: PageIndex) -> Result<PageInfo, PdfError> {
         let p = self.page(i)?;
         let (crop, rot) = Self::crop_and_rotation(&p);
-        let (w, h) = if rot % 180 == 90 {
-            (crop[3], crop[2])
-        } else {
-            (crop[2], crop[3])
-        };
+        let (w, h) = if rot % 180 == 90 { (crop[3], crop[2]) } else { (crop[2], crop[3]) };
         // SAFETY: plain getter on a live page.
         let label = unsafe { p.label() }.map(|s| s.to_string());
-        Ok(PageInfo {
-            width: w as f32,
-            height: h as f32,
-            rotation: rot as u16,
-            label,
-        })
+        Ok(PageInfo { width: w as f32, height: h as f32, rotation: rot as u16, label })
     }
 
     /// PDFKit page space -> displayed space (top-left origin, rotation applied).
     fn to_display(page: &PDFPage, r: NSRect) -> RectF {
         let (crop, rot) = Self::crop_and_rotation(page);
-        map_to_display(
-            crop,
-            rot,
-            [r.origin.x, r.origin.y, r.size.width, r.size.height],
-        )
+        map_to_display(crop, rot, [r.origin.x, r.origin.y, r.size.width, r.size.height])
     }
 
     /// Render one tile of the displayed page as tightly packed RGBA, row 0 at the top.
@@ -125,29 +106,16 @@ impl PdfDoc {
         let mut buf = vec![0u8; w * h * 4];
         // SAFETY: kCGColorSpaceSRGB is an immutable static CFString provided by CoreGraphics.
         let space = CGColorSpace::with_name(Some(unsafe { kCGColorSpaceSRGB }));
-        let bitmap_info =
-            CGImageAlphaInfo::PremultipliedLast.0 | CGImageByteOrderInfo::Order32Big.0;
+        let bitmap_info = CGImageAlphaInfo::PremultipliedLast.0 | CGImageByteOrderInfo::Order32Big.0;
         // SAFETY: `buf` holds w*h*4 bytes, matching width, height and bytes_per_row, and it
         // outlives `ctx`, which is dropped before `buf` is returned.
-        let ctx = unsafe {
-            CGBitmapContextCreate(
-                buf.as_mut_ptr().cast(),
-                w,
-                h,
-                8,
-                w * 4,
-                space.as_deref(),
-                bitmap_info,
-            )
-        }
-        .ok_or(PdfError::Bitmap)?;
+        let ctx =
+            unsafe { CGBitmapContextCreate(buf.as_mut_ptr().cast(), w, h, 8, w * 4, space.as_deref(), bitmap_info) }
+                .ok_or(PdfError::Bitmap)?;
         let c = Some(&*ctx);
         CGContext::set_interpolation_quality(c, CGInterpolationQuality::High);
         CGContext::set_rgb_fill_color(c, 1.0, 1.0, 1.0, 1.0);
-        CGContext::fill_rect(
-            c,
-            CGRect::new(CGPoint::new(0.0, 0.0), CGSize::new(w as f64, h as f64)),
-        );
+        CGContext::fill_rect(c, CGRect::new(CGPoint::new(0.0, 0.0), CGSize::new(w as f64, h as f64)));
         // CG's origin is the bitmap's bottom-left; shift so this tile's slice of the page lands in it.
         let page_h_px = info.height as f64 * scale;
         CGContext::translate_ctm(c, -(t.x as f64), -(page_h_px - (t.y + t.h) as f64));
@@ -164,9 +132,7 @@ impl PdfDoc {
             (0..unsafe { node.numberOfChildren() })
                 .filter_map(|k| {
                     let child = unsafe { node.childAtIndex(k) }?;
-                    let title = unsafe { child.label() }
-                        .map(|s| s.to_string())
-                        .unwrap_or_default();
+                    let title = unsafe { child.label() }.map(|s| s.to_string()).unwrap_or_default();
                     let (page, y) = unsafe { child.destination() }
                         .and_then(|d| unsafe { d.page() }.map(|p| (p, unsafe { d.point() })))
                         .map(|(p, pt)| {
@@ -175,18 +141,11 @@ impl PdfDoc {
                             (Some(idx), y)
                         })
                         .unwrap_or((None, 0.0));
-                    Some(OutlineItem {
-                        title,
-                        page,
-                        y,
-                        children: walk(doc, &child),
-                    })
+                    Some(OutlineItem { title, page, y, children: walk(doc, &child) })
                 })
                 .collect()
         }
         // SAFETY: plain getter on a live document.
-        unsafe { self.doc.outlineRoot() }
-            .map(|root| walk(self, &root))
-            .unwrap_or_default()
+        unsafe { self.doc.outlineRoot() }.map(|root| walk(self, &root)).unwrap_or_default()
     }
 }

@@ -41,12 +41,7 @@ mod tests {
     #[test]
     fn macos_flags_and_their_values_are_skipped() {
         assert_eq!(
-            paths_from_args(args(&[
-                "-psn_0_12345",
-                "-NSDocumentRevisionsDebugMode",
-                "YES",
-                "paper.pdf"
-            ])),
+            paths_from_args(args(&["-psn_0_12345", "-NSDocumentRevisionsDebugMode", "YES", "paper.pdf"])),
             vec![PathBuf::from("paper.pdf")]
         );
     }
