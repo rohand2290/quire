@@ -47,8 +47,7 @@ impl<T> TileCache<T> {
 
     /// Exact hit without touching recency, so a frame can borrow many tiles at once.
     pub fn peek(&self, key: &TileKey) -> Option<&T> {
-        let _ = key;
-        None
+        self.lru.peek(key).map(|(t, _)| t)
     }
 
     pub fn contains(&self, key: &TileKey) -> bool {
