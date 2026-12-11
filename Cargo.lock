@@ -735,6 +735,9 @@ dependencies = [
 [[package]]
 name = "quire-config"
 version = "0.1.0"
+dependencies = [
+ "quire-input",
+]
 
 [[package]]
 name = "quire-core"

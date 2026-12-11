@@ -1,0 +1,49 @@
+# Built-in defaults for Quire. Every line here can be overridden or unmapped in
+# ~/.config/quire/quirerc. Options take their defaults from the option table; this
+# file only holds key bindings. Bindings for later features (search, recolor, marks,
+# hints, index) are added as those features land.
+
+# Scroll
+map j           scroll down
+map k           scroll up
+map h           scroll left
+map l           scroll right
+map <Down>      scroll down
+map <Up>        scroll up
+map <Left>      scroll left
+map <Right>     scroll right
+map <C-d>       scroll half-down
+map <C-u>       scroll half-up
+map <Space>     scroll full-down
+map <S-Space>   scroll full-up
+map <C-f>       scroll full-down
+map <C-b>       scroll full-up
+map H           scroll page-top
+map L           scroll page-bottom
+
+# Pages
+map J           navigate next
+map K           navigate previous
+map <PageDown>  navigate next
+map <PageUp>    navigate previous
+map gg          goto top
+map G           goto bottom
+map <Home>      goto top
+map <End>       goto bottom
+
+# Zoom
+map +           zoom in
+map -           zoom out
+map =           zoom reset
+map a           adjust page
+map s           adjust width
+
+# Layout
+map <C-n>       toggle_statusbar
+map <F11>       fullscreen
+
+# Input and files
+map :           focus_inputbar ":"
+map o           focus_inputbar ":open "
+map <Esc>       abort
+map q           quit

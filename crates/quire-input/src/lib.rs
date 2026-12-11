@@ -330,3 +330,31 @@ fn parse_group(g: &str) -> Option<KeyPress> {
 
 #[cfg(test)]
 mod tests;
+
+/// Keymap modes, written `[normal]` and so on in `map` lines.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum Mode {
+    Normal,
+    Fullscreen,
+    Presentation,
+    Index,
+    Visual,
+}
+
+impl Mode {
+    pub const ALL: [Mode; 5] = [Mode::Normal, Mode::Fullscreen, Mode::Presentation, Mode::Index, Mode::Visual];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Mode::Normal => "normal",
+            Mode::Fullscreen => "fullscreen",
+            Mode::Presentation => "presentation",
+            Mode::Index => "index",
+            Mode::Visual => "visual",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<Mode> {
+        Mode::ALL.into_iter().find(|m| m.name() == s)
+    }
+}
