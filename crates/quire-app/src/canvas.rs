@@ -1,57 +1,54 @@
-//! CanvasView: the NSView subclass that hosts the wgpu surface and draws pages.
-//!
-//! M0 draws the first page, fit to the window, re-rendered at the exact pixel scale on every
-//! resize or backing-scale change. Tiles, the scheduler and the display link arrive in M1.
+//! CanvasView: the NSView subclass that hosts the wgpu surface, turns AppKit events into core
+//! events, and draws frames from a display link that runs only while something changes.
 
-use std::cell::{OnceCell, RefCell};
+use std::cell::{Cell, OnceCell, RefCell};
 use std::ptr::NonNull;
-use std::rc::Rc;
+use std::time::Instant;
 
 use objc2::rc::Retained;
-use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send};
-use objc2_app_kit::{NSResponder, NSView};
-use objc2_foundation::{NSObject, NSRect, NSSize};
-use quire_core::layout::fit_page;
-use quire_gpu::{Gpu, PageQuad, PageTexture};
-use quire_pdf::{PdfDoc, TileRect};
+use objc2::runtime::AnyObject;
+use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
+use objc2_app_kit::{NSEvent, NSResponder, NSView};
+use objc2_foundation::{NSObject, NSRect, NSRunLoop, NSRunLoopCommonModes, NSSize};
+use objc2_quartz_core::{CADisplayLink, CAFrameRateRange};
+use quire_core::{App, DocId, Document, Effect, Event, Settings, TileKey};
+use quire_gpu::{Gpu, PageQuad, Scene};
+use quire_render::compose::compose;
 use raw_window_handle::{AppKitDisplayHandle, AppKitWindowHandle, RawDisplayHandle, RawWindowHandle};
 
-const SURFACE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Bgra8UnormSrgb;
+use crate::bench::Bench;
+use crate::shell::{self, SURFACE_FORMAT};
+
 /// `default-bg` until the config arrives in M2 (#1d2021).
 const DEFAULT_BG: [u8; 3] = [0x1d, 0x20, 0x21];
-
-thread_local! {
-    static INSTANCE: wgpu::Instance = quire_gpu::new_instance();
-    /// One device for every window, made with the first window's surface.
-    static GPU: OnceCell<Rc<Gpu>> = const { OnceCell::new() };
-}
 
 fn srgb_to_linear(c: u8) -> f64 {
     let c = c as f64 / 255.0;
     if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) }
 }
 
-struct Page {
-    /// Pixel size the texture was rendered at.
-    px: (u32, u32),
-    texture: PageTexture,
-}
-
 pub struct CanvasState {
-    doc: PdfDoc,
-    gpu: Option<Rc<Gpu>>,
+    app: App,
+    doc: DocId,
+    id: usize,
     surface: Option<wgpu::Surface<'static>>,
     configured: (u32, u32),
-    page: Option<Page>,
+    /// The last wanted list from the core, re-sent if cached tiles get evicted.
+    wanted: Vec<TileKey>,
+    bench: Option<Bench>,
+    closed: bool,
 }
 
 pub struct CanvasIvars {
     state: RefCell<CanvasState>,
+    /// Outside the RefCell: set from wake-ups while the state may be borrowed.
+    dirty: Cell<bool>,
+    link: OnceCell<Retained<CADisplayLink>>,
 }
 
 define_class!(
     // SAFETY: NSView may be subclassed; only documented methods are overridden, and the
-    // wgpu surface in the ivars is dropped with the view.
+    // wgpu surface in the ivars is dropped (in `close`) before the view goes away.
     #[unsafe(super(NSView, NSResponder, NSObject))]
     #[thread_kind = MainThreadOnly]
     #[ivars = CanvasIvars]
@@ -72,112 +69,283 @@ define_class!(
         fn set_frame_size(&self, size: NSSize) {
             // SAFETY: forwarding to NSView's implementation with the same argument.
             let _: () = unsafe { msg_send![super(self), setFrameSize: size] };
-            self.redraw();
+            self.send_resize();
+        }
+
+        #[unsafe(method(viewDidMoveToWindow))]
+        fn did_move_to_window(&self) {
+            // SAFETY: forwarding to NSView's implementation.
+            let _: () = unsafe { msg_send![super(self), viewDidMoveToWindow] };
+            self.send_resize();
         }
 
         #[unsafe(method(viewDidChangeBackingProperties))]
         fn did_change_backing(&self) {
             // SAFETY: forwarding to NSView's implementation.
             let _: () = unsafe { msg_send![super(self), viewDidChangeBackingProperties] };
-            self.redraw();
+            self.send_resize();
+        }
+
+        #[unsafe(method(scrollWheel:))]
+        fn scroll_wheel(&self, ev: &NSEvent) {
+            let (dx, dy, precise) = (ev.scrollingDeltaX(), ev.scrollingDeltaY(), ev.hasPreciseScrollingDeltas());
+            self.send(Event::Scroll { dx, dy, precise });
+        }
+
+        #[unsafe(method(magnifyWithEvent:))]
+        fn magnify(&self, ev: &NSEvent) {
+            let p = self.convertPoint_fromView(ev.locationInWindow(), None);
+            let factor = 1.0 + ev.magnification();
+            self.send(Event::Magnify { factor, at: (p.x as f32, p.y as f32) });
+        }
+
+        // View menu items; they share the core command table with key bindings (M2).
+        #[unsafe(method(zoomIn:))]
+        fn zoom_in(&self, _sender: Option<&AnyObject>) {
+            self.command("zoom", &["in"]);
+        }
+
+        #[unsafe(method(zoomOut:))]
+        fn zoom_out(&self, _sender: Option<&AnyObject>) {
+            self.command("zoom", &["out"]);
+        }
+
+        #[unsafe(method(zoomActualSize:))]
+        fn zoom_actual(&self, _sender: Option<&AnyObject>) {
+            self.command("zoom", &["reset"]);
+        }
+
+        #[unsafe(method(fitWidth:))]
+        fn fit_width(&self, _sender: Option<&AnyObject>) {
+            self.command("adjust", &["width"]);
+        }
+
+        #[unsafe(method(fitPage:))]
+        fn fit_page(&self, _sender: Option<&AnyObject>) {
+            self.command("adjust", &["page"]);
+        }
+
+        /// Called once per display refresh while the link is unpaused.
+        #[unsafe(method(onFrame:))]
+        fn on_frame(&self, link: &CADisplayLink) {
+            self.frame(link.timestamp());
         }
     }
 );
 
 impl CanvasView {
-    pub fn new(mtm: MainThreadMarker, frame: NSRect, doc: PdfDoc) -> Retained<Self> {
-        let state = CanvasState { doc, gpu: None, surface: None, configured: (0, 0), page: None };
-        let this = Self::alloc(mtm).set_ivars(CanvasIvars { state: RefCell::new(state) });
+    pub fn new(mtm: MainThreadMarker, frame: NSRect, doc: Document) -> Retained<Self> {
+        let state = CanvasState {
+            app: App::new(Settings::default()),
+            doc: doc.id,
+            id: 0,
+            surface: None,
+            configured: (0, 0),
+            wanted: Vec::new(),
+            bench: Bench::from_env(),
+            closed: false,
+        };
+        let ivars = CanvasIvars { state: RefCell::new(state), dirty: Cell::new(true), link: OnceCell::new() };
+        let this = Self::alloc(mtm).set_ivars(ivars);
         // SAFETY: NSView's designated initializer.
         let this: Retained<Self> = unsafe { msg_send![super(this), initWithFrame: frame] };
         this.setWantsLayer(true);
+        let id = shell::with(|s| s.register(&this));
+        this.ivars().state.borrow_mut().id = id;
+        this.create_surface();
+        this.send_resize();
+        this.send(Event::DocOpened(doc));
+        this.start_display_link();
         this
     }
 
-    fn ensure_gpu(&self, st: &mut CanvasState) -> Option<()> {
-        if st.surface.is_some() {
-            return Some(());
-        }
+    fn create_surface(&self) {
         let view = NonNull::from(self).cast();
         let target = wgpu::SurfaceTargetUnsafe::RawHandle {
             raw_display_handle: Some(RawDisplayHandle::AppKit(AppKitDisplayHandle::new())),
             raw_window_handle: RawWindowHandle::AppKit(AppKitWindowHandle::new(view)),
         };
-        // SAFETY: the surface lives in this view's ivars and is dropped with the view.
-        let surface = INSTANCE
-            .with(|i| unsafe { i.create_surface_unsafe(target) })
-            .map_err(|e| log::error!("surface: {e}"))
-            .ok()?;
-        let gpu = GPU.with(|cell| {
-            if let Some(g) = cell.get() {
-                return Some(g.clone());
+        // SAFETY: the surface lives in this view's ivars and is dropped in `close`, before the view.
+        let surface = match shell::with(|s| unsafe { s.instance.create_surface_unsafe(target) }) {
+            Ok(s) => s,
+            Err(e) => return log::error!("surface: {e}"),
+        };
+        let ok = shell::with(|s| {
+            if s.gpu.is_none() {
+                match pollster::block_on(Gpu::with_instance(s.instance.clone(), Some(&surface), SURFACE_FORMAT)) {
+                    Ok(g) => s.gpu = Some(std::rc::Rc::new(g)),
+                    Err(e) => log::error!("gpu: {e}"),
+                }
             }
-            let instance = INSTANCE.with(|i| i.clone());
-            let g = pollster::block_on(Gpu::with_instance(instance, Some(&surface), SURFACE_FORMAT))
-                .map_err(|e| log::error!("gpu: {e}"))
-                .ok()?;
-            Some(cell.get_or_init(|| Rc::new(g)).clone())
-        })?;
-        st.surface = Some(surface);
-        st.gpu = Some(gpu);
-        Some(())
+            s.gpu.is_some()
+        });
+        if ok {
+            self.ivars().state.borrow_mut().surface = Some(surface);
+        }
     }
 
-    pub fn redraw(&self) {
-        let mut st = self.ivars().state.borrow_mut();
-        if self.ensure_gpu(&mut st).is_none() {
-            return;
+    fn start_display_link(&self) {
+        // SAFETY: `self` implements onFrame:, taking the CADisplayLink as its argument.
+        let link = unsafe { self.displayLinkWithTarget_selector(self, sel!(onFrame:)) };
+        // Ask for ProMotion rates; the system clamps to what the display offers.
+        link.setPreferredFrameRateRange(CAFrameRateRange { minimum: 60.0, maximum: 120.0, preferred: 120.0 });
+        // SAFETY: adding to the main run loop in common modes, so it also fires during live resize.
+        unsafe { link.addToRunLoop_forMode(&NSRunLoop::mainRunLoop(), NSRunLoopCommonModes) };
+        let _ = self.ivars().link.set(link);
+    }
+
+    fn pause(&self, paused: bool) {
+        if let Some(l) = self.ivars().link.get() {
+            l.setPaused(paused);
         }
-        let bounds = self.bounds();
+    }
+
+    /// A worker finished something: look at it on the next frame.
+    pub fn wake(&self) {
+        self.pause(false);
+    }
+
+    fn send_resize(&self) {
+        let size = self.bounds().size;
         let scale = self.window().map(|w| w.backingScaleFactor()).unwrap_or(2.0);
-        let px = ((bounds.size.width * scale).round() as u32, (bounds.size.height * scale).round() as u32);
-        if px.0 == 0 || px.1 == 0 {
+        self.send(Event::Resize { width: size.width as f32, height: size.height as f32, scale: scale as f32 });
+    }
+
+    fn command(&self, name: &str, args: &[&str]) {
+        self.send(Event::Command {
+            name: name.into(),
+            args: args.iter().map(|s| s.to_string()).collect(),
+            count: None,
+        });
+    }
+
+    pub fn send(&self, ev: Event) {
+        let Ok(mut st) = self.ivars().state.try_borrow_mut() else { return };
+        if st.closed {
             return;
         }
-        let gpu = st.gpu.clone().expect("gpu");
+        let effects = st.app.handle(ev);
+        if let Some(err) = st.app.last_error.take() {
+            log::warn!("{err}");
+        }
+        for e in effects {
+            match e {
+                Effect::RequestTiles(tiles) => {
+                    st.wanted = tiles.clone();
+                    let id = st.id;
+                    shell::with(|s| s.want(id, tiles));
+                }
+                Effect::Redraw => self.ivars().dirty.set(true),
+            }
+        }
+        drop(st);
+        self.pause(false);
+    }
+
+    fn frame(&self, timestamp: f64) {
+        let started = Instant::now();
+        let (uploaded, more) = shell::with(|s| s.drain());
+        if uploaded > 0 {
+            self.ivars().dirty.set(true);
+        }
+        let events = {
+            let mut st = self.ivars().state.borrow_mut();
+            let st = &mut *st;
+            st.bench.as_mut().map(|b| b.events(timestamp, &st.app)).unwrap_or_default()
+        };
+        for ev in events {
+            self.send(ev);
+        }
+        let bench_running = self.ivars().state.borrow().bench.is_some();
+        let mut blank = false;
+        if self.ivars().dirty.replace(false) || bench_running {
+            blank = self.draw();
+        }
+        if bench_running {
+            let cache_mb = shell::with(|s| s.cache.bytes()) as f64 / (1 << 20) as f64;
+            let mut st = self.ivars().state.borrow_mut();
+            let Some(b) = st.bench.as_mut() else { return };
+            let finished = b.record(timestamp, started.elapsed().as_secs_f64(), blank, cache_mb);
+            if finished {
+                if let Some(b) = st.bench.take() {
+                    b.finish(cache_mb);
+                }
+                drop(st);
+                std::process::exit(0);
+            }
+            return;
+        }
+        let idle = shell::with(|s| s.idle());
+        if !more && idle && !self.ivars().dirty.get() {
+            self.pause(true);
+        }
+    }
+
+    /// Draw one frame. Returns whether any visible page had nothing on it but a background.
+    fn draw(&self) -> bool {
+        let mut st = self.ivars().state.borrow_mut();
+        if st.surface.is_none() || st.closed {
+            return false;
+        }
+        let frame = st.app.frame();
+        let px = ((frame.viewport.0 * frame.scale).round() as u32, (frame.viewport.1 * frame.scale).round() as u32);
+        if px.0 == 0 || px.1 == 0 {
+            return false;
+        }
+        let Some(gpu) = shell::with(|s| s.gpu.clone()) else { return false };
         if st.configured != px {
             let surface = st.surface.as_ref().expect("surface");
-            let Some(mut config) = surface.get_default_config(&gpu.adapter, px.0, px.1) else {
-                return;
-            };
+            let Some(mut config) = surface.get_default_config(&gpu.adapter, px.0, px.1) else { return false };
             config.format = SURFACE_FORMAT;
             config.present_mode = wgpu::PresentMode::Fifo;
             surface.configure(&gpu.device, &config);
             st.configured = px;
         }
-
-        // Fit page 1 in device pixels and render it at exactly that size.
-        let Ok(info) = st.doc.page_info(0) else {
-            return;
-        };
-        let (zoom, dest) = fit_page((info.width, info.height), (px.0 as f32, px.1 as f32), 0.0);
-        let max = gpu.device.limits().max_texture_dimension_2d as f32;
-        let tex_scale = zoom.min(max / info.width).min(max / info.height) as f64;
-        let tex_px = ((info.width as f64 * tex_scale).ceil() as u32, (info.height as f64 * tex_scale).ceil() as u32);
-        if st.page.as_ref().map(|p| p.px) != Some(tex_px) && tex_px.0 > 0 && tex_px.1 > 0 {
-            let tile = TileRect { x: 0, y: 0, w: tex_px.0, h: tex_px.1 };
-            match st.doc.render_tile(0, tex_scale, &tile) {
-                Ok(rgba) => {
-                    let texture = PageTexture::upload(&gpu, tex_px.0, tex_px.1, &rgba);
-                    st.page = Some(Page { px: tex_px, texture });
-                }
-                Err(e) => log::error!("render page 1: {e}"),
-            }
-        }
-
-        let surface = st.surface.as_ref().expect("surface");
-        let frame = match surface.get_current_texture() {
+        let surface_tex = match st.surface.as_ref().expect("surface").get_current_texture() {
             wgpu::CurrentSurfaceTexture::Success(f) | wgpu::CurrentSurfaceTexture::Suboptimal(f) => f,
             other => {
                 log::warn!("skipping frame: {other:?}");
                 st.configured = (0, 0);
-                return;
+                self.ivars().dirty.set(true);
+                return false;
             }
         };
-        let view = frame.texture.create_view(&Default::default());
-        let clear = [srgb_to_linear(DEFAULT_BG[0]), srgb_to_linear(DEFAULT_BG[1]), srgb_to_linear(DEFAULT_BG[2]), 1.0];
-        let quads: Vec<PageQuad> = st.page.iter().map(|p| PageQuad { texture: &p.texture, dest }).collect();
-        gpu.draw(&view, (px.0 as f32, px.1 as f32), clear, &quads);
-        gpu.queue.present(frame);
+        let view = surface_tex.texture.create_view(&Default::default());
+        let clear = DEFAULT_BG.map(srgb_to_linear);
+        let (missing, blank) = shell::with(|s| {
+            let c = compose(&frame, &s.cache);
+            for (k, _) in &c.tiles {
+                s.cache.get(k); // mark recently used
+            }
+            let under: Vec<_> = c.pages.iter().map(|r| (*r, [1.0, 1.0, 1.0, 1.0])).collect();
+            let tiles: Vec<_> = c
+                .tiles
+                .iter()
+                .filter_map(|(k, dest)| s.cache.peek(k).map(|texture| PageQuad { texture, dest: *dest }))
+                .collect();
+            let scene = Scene { under: &under, tiles: &tiles };
+            gpu.draw(&view, (px.0 as f32, px.1 as f32), [clear[0], clear[1], clear[2], 1.0], &scene);
+            (c.missing, c.blank_pages > 0)
+        });
+        gpu.queue.present(surface_tex);
+        // Tiles evicted while still wanted: ask again once the workers are idle.
+        if !missing.is_empty() && shell::with(|s| s.scheduler.backlog() == (0, 0)) {
+            let (id, wanted) = (st.id, st.wanted.clone());
+            shell::with(|s| s.want(id, wanted));
+        }
+        blank
+    }
+
+    /// The window is closing: stop drawing, release the surface and the document's tiles.
+    pub fn close(&self) {
+        if let Some(l) = self.ivars().link.get() {
+            l.invalidate();
+        }
+        let mut st = self.ivars().state.borrow_mut();
+        st.closed = true;
+        st.surface = None;
+        let (id, doc) = (st.id, st.doc);
+        drop(st);
+        shell::with(|s| s.close(id, doc));
     }
 }

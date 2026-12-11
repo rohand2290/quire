@@ -2,9 +2,15 @@
 
 mod args;
 #[cfg(target_os = "macos")]
+mod bench;
+#[cfg(target_os = "macos")]
 mod canvas;
 #[cfg(target_os = "macos")]
 mod menu;
+#[cfg(target_os = "macos")]
+mod shell;
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+mod stats;
 #[cfg(target_os = "macos")]
 mod window;
 
@@ -30,13 +36,16 @@ mod app {
     use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send};
     use objc2_app_kit::{
         NSAlert, NSApplication, NSApplicationActivationPolicy, NSApplicationDelegate, NSModalResponseOK, NSOpenPanel,
-        NSWindow,
+        NSWindow, NSWindowDelegate,
     };
     use objc2_foundation::{NSArray, NSNotification, NSObject, NSObjectProtocol, NSString, NSURL};
 
+    use crate::canvas::CanvasView;
+
     #[derive(Default)]
     pub struct DelegateIvars {
-        windows: RefCell<Vec<Retained<NSWindow>>>,
+        /// Open document windows and their canvases; dropped when a window closes.
+        windows: RefCell<Vec<(Retained<NSWindow>, Retained<CanvasView>)>>,
     }
 
     define_class!(
@@ -76,6 +85,22 @@ mod app {
             }
         }
 
+        unsafe impl NSWindowDelegate for AppDelegate {
+            #[unsafe(method(windowWillClose:))]
+            fn window_will_close(&self, n: &NSNotification) {
+                let Some(obj) = n.object() else { return };
+                let closed: Vec<_> = {
+                    let mut windows = self.ivars().windows.borrow_mut();
+                    let (gone, keep) = windows.drain(..).partition(|(w, _)| std::ptr::eq(&**w as *const NSWindow as *const AnyObject, &*obj));
+                    *windows = keep;
+                    gone
+                };
+                for (_, canvas) in closed {
+                    canvas.close();
+                }
+            }
+        }
+
         impl AppDelegate {
             /// File > Open... (Cmd-O).
             #[unsafe(method(openDocument:))]
@@ -103,13 +128,16 @@ mod app {
         fn open_path(&self, path: PathBuf) {
             let mtm = self.mtm();
             match crate::window::make_document_window(mtm, &path) {
-                Ok(window) => self.ivars().windows.borrow_mut().push(window),
+                Ok((window, canvas)) => {
+                    window.setDelegate(Some(ProtocolObject::from_ref(self)));
+                    self.ivars().windows.borrow_mut().push((window, canvas));
+                }
                 Err(msg) => show_error(mtm, &msg),
             }
         }
     }
 
-    /// M0 has no inputbar yet, so open errors go to an alert instead of crashing.
+    /// No inputbar until M2, so open errors go to an alert instead of crashing.
     fn show_error(mtm: MainThreadMarker, msg: &str) {
         log::error!("{msg}");
         let alert = NSAlert::new(mtm);

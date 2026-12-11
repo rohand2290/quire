@@ -193,6 +193,8 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1e0e367e4e7da84520dedcac1901e4da967309406d1e51017ae1abfb97adbd38"
 dependencies = [
  "bitflags",
+ "block2",
+ "libc",
  "objc2",
 ]
 
@@ -623,9 +625,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "96c1358452b371bf9f104e21ec536d37a650eb10f7ee379fff67d2e08d537f1f"
 dependencies = [
  "bitflags",
+ "block2",
+ "libc",
  "objc2",
  "objc2-core-foundation",
  "objc2-core-graphics",
+ "objc2-core-video",
  "objc2-foundation",
  "objc2-metal",
 ]
@@ -711,15 +716,18 @@ checksum = "3d595e54a326bc53c1c197b32d295e14b169e3cfeaa8dc82b529f947fba6bcf5"
 name = "quire-app"
 version = "0.1.0"
 dependencies = [
+ "dispatch2",
  "env_logger",
  "log",
  "objc2",
  "objc2-app-kit",
  "objc2-foundation",
+ "objc2-quartz-core",
  "pollster",
  "quire-core",
  "quire-gpu",
  "quire-pdf",
+ "quire-render",
  "raw-window-handle",
  "wgpu",
 ]
@@ -758,7 +766,6 @@ name = "quire-render"
 version = "0.1.0"
 dependencies = [
  "crossbeam-channel",
- "log",
  "lru",
  "objc2",
  "parking_lot",

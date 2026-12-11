@@ -9,7 +9,6 @@ quire-core.workspace = true
 lru.workspace = true
 parking_lot.workspace = true
 crossbeam-channel.workspace = true
-log.workspace = true
 
 [target.'cfg(target_os = "macos")'.dependencies]
 quire-pdf.workspace = true

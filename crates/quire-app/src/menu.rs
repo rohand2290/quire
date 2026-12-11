@@ -51,7 +51,23 @@ pub fn install_main_menu(mtm: MainThreadMarker) {
     );
     let full = item(mtm, "Enter Full Screen", Some(sel!(toggleFullScreen:)), "f");
     full.setKeyEquivalentModifierMask(NSEventModifierFlags::Control | NSEventModifierFlags::Command);
-    submenu(mtm, &bar, "View", &[full]);
+    let fit_width = item(mtm, "Fit Width", Some(sel!(fitWidth:)), "1");
+    let fit_page = item(mtm, "Fit Page", Some(sel!(fitPage:)), "2");
+    submenu(
+        mtm,
+        &bar,
+        "View",
+        &[
+            item(mtm, "Zoom In", Some(sel!(zoomIn:)), "="),
+            item(mtm, "Zoom Out", Some(sel!(zoomOut:)), "-"),
+            item(mtm, "Actual Size", Some(sel!(zoomActualSize:)), "0"),
+            NSMenuItem::separatorItem(mtm),
+            fit_width,
+            fit_page,
+            NSMenuItem::separatorItem(mtm),
+            full,
+        ],
+    );
     let window = submenu(
         mtm,
         &bar,
