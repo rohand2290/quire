@@ -44,14 +44,24 @@ pub struct CompletionColors {
 
 /// A statusbar or notification line at `y`.
 pub fn bar(width: f32, y: f32, h: f32, line: &Line) -> Vec<Item> {
-    let _ = (width, y, h, line);
-    vec![]
+    let mut out = vec![Item::Rect { rect: [0.0, y, width, h], color: line.bg }];
+    if !line.left.is_empty() {
+        out.push(Item::Text { x: PAD_X, y, h, text: line.left.into(), color: line.fg, align: Align::Left });
+    }
+    if !line.right.is_empty() {
+        out.push(Item::Text { x: width - PAD_X, y, h, text: line.right.into(), color: line.fg, align: Align::Right });
+    }
+    out
 }
 
 /// The inputbar: the text with a caret after its first `cursor` characters.
 pub fn input(width: f32, y: f32, h: f32, text: &str, cursor: usize, bg: Rgba, fg: Rgba) -> Vec<Item> {
-    let _ = (width, y, h, text, cursor, bg, fg);
-    vec![]
+    let before: String = text.chars().take(cursor).collect();
+    vec![
+        Item::Rect { rect: [0.0, y, width, h], color: bg },
+        Item::Text { x: PAD_X, y, h, text: text.into(), color: fg, align: Align::Left },
+        Item::Caret { x: PAD_X, y, h, before, color: fg },
+    ]
 }
 
 /// The completion list, growing upward from `bottom`: at most `max` rows of (text,
@@ -65,8 +75,22 @@ pub fn completion(
     max: usize,
     c: &CompletionColors,
 ) -> Vec<Item> {
-    let _ = (width, bottom, h, rows, selected, max, c);
-    vec![]
+    let n = rows.len().min(max);
+    if n == 0 {
+        return vec![];
+    }
+    let start = selected.map_or(0, |s| s.saturating_sub(max / 2)).min(rows.len() - n);
+    let mut out = Vec::new();
+    for (k, (i, (text, desc))) in rows.iter().enumerate().skip(start).take(n).enumerate() {
+        let y = bottom - (n - k) as f32 * h;
+        let (bg, fg) = if selected == Some(i) { (c.highlight_bg, c.highlight_fg) } else { (c.bg, c.fg) };
+        out.push(Item::Rect { rect: [0.0, y, width, h], color: bg });
+        out.push(Item::Text { x: PAD_X, y, h, text: text.clone(), color: fg, align: Align::Left });
+        if !desc.is_empty() {
+            out.push(Item::Text { x: width - PAD_X, y, h, text: desc.clone(), color: fg, align: Align::Right });
+        }
+    }
+    out
 }
 
 #[cfg(test)]
