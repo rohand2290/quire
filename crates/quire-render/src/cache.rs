@@ -32,18 +32,25 @@ impl<T> TileCache<T> {
 
     /// Insert a tile of `bytes` size, evicting least recently used tiles over the budget.
     pub fn insert(&mut self, key: TileKey, tile: T, bytes: usize) {
-        let _ = (key, tile, bytes);
+        self.bytes += bytes;
+        if let Some((_, (_, old))) = self.lru.push(key, (tile, bytes)) {
+            self.bytes -= old;
+        }
+        while self.bytes > self.budget && self.lru.len() > 1 {
+            match self.lru.pop_lru() {
+                Some((_, (_, b))) => self.bytes -= b,
+                None => break,
+            }
+        }
     }
 
     /// Exact hit; marks the tile recently used.
     pub fn get(&mut self, key: &TileKey) -> Option<&T> {
-        let _ = key;
-        None
+        self.lru.get(key).map(|(t, _)| t)
     }
 
     pub fn contains(&self, key: &TileKey) -> bool {
-        let _ = key;
-        false
+        self.lru.contains(key)
     }
 
     /// For a placeholder: the cached scale of this page closest to `target` (by ratio), not
@@ -55,19 +62,45 @@ impl<T> TileCache<T> {
         target: u32,
         exclude: u32,
     ) -> Option<u32> {
-        let _ = (doc, page, target, exclude);
-        None
+        let ratio = |s: u32| {
+            let r = s as f64 / target.max(1) as f64;
+            if r >= 1.0 { r } else { 1.0 / r }
+        };
+        self.lru
+            .iter()
+            .map(|(k, _)| k)
+            .filter(|k| {
+                k.doc == doc
+                    && k.page == page
+                    && k.scale_milli != target
+                    && k.scale_milli != exclude
+            })
+            .map(|k| k.scale_milli)
+            .min_by(|a, b| ratio(*a).total_cmp(&ratio(*b)))
     }
 
     /// Cached keys of this page at this scale.
     pub fn keys_at(&self, doc: DocId, page: PageIndex, scale_milli: u32) -> Vec<TileKey> {
-        let _ = (doc, page, scale_milli);
-        Vec::new()
+        self.lru
+            .iter()
+            .map(|(k, _)| *k)
+            .filter(|k| k.doc == doc && k.page == page && k.scale_milli == scale_milli)
+            .collect()
     }
 
     /// Drop every tile of a document (closed or reloaded).
     pub fn remove_doc(&mut self, doc: DocId) {
-        let _ = doc;
+        let keys: Vec<_> = self
+            .lru
+            .iter()
+            .map(|(k, _)| *k)
+            .filter(|k| k.doc == doc)
+            .collect();
+        for k in keys {
+            if let Some((_, b)) = self.lru.pop(&k) {
+                self.bytes -= b;
+            }
+        }
     }
 }
 

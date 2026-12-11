@@ -1,11 +1,15 @@
 //! Worker threads. Each worker builds its own `Renderer` on its own thread, because PDFKit
 //! documents are `!Send`; only plain data (keys, paths, pixel buffers) crosses threads.
 
+use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use crossbeam_channel::Receiver;
+use crossbeam_channel::{Receiver, Sender};
+use parking_lot::{Condvar, Mutex};
 use quire_core::{DocId, TileKey};
+
+use crate::Queue;
 
 /// A rendered tile: tightly packed RGBA, row 0 at the top.
 #[derive(Debug)]
@@ -32,35 +36,155 @@ pub trait Renderer {
 pub type RendererFactory = Arc<dyn Fn() -> Box<dyn Renderer> + Send + Sync>;
 pub type Wake = Arc<dyn Fn() + Send + Sync>;
 
+enum Ctl {
+    Open(DocId, PathBuf),
+    Close(DocId),
+}
+
+#[derive(Default)]
+struct Shared {
+    queue: Queue,
+    /// Per-worker lifecycle messages, handled before any tile.
+    ctl: Vec<VecDeque<Ctl>>,
+    shutdown: bool,
+}
+
+struct Inner {
+    state: Mutex<Shared>,
+    work: Condvar,
+}
+
 pub struct Scheduler {
+    inner: Arc<Inner>,
     pub done: Receiver<Done>,
+    threads: Vec<std::thread::JoinHandle<()>>,
 }
 
 impl Scheduler {
     /// Start `workers` threads; `wake` is called after every finished job so the main thread
     /// can drain `done`.
     pub fn new(workers: usize, factory: RendererFactory, wake: Wake) -> Self {
-        let _ = (workers, factory, wake);
-        let (_tx, done) = crossbeam_channel::unbounded();
-        Self { done }
+        let workers = workers.max(1);
+        let inner = Arc::new(Inner {
+            state: Mutex::new(Shared {
+                ctl: (0..workers).map(|_| VecDeque::new()).collect(),
+                ..Default::default()
+            }),
+            work: Condvar::new(),
+        });
+        let (tx, done) = crossbeam_channel::unbounded();
+        let threads = (0..workers)
+            .map(|n| {
+                let (inner, tx, factory, wake) =
+                    (inner.clone(), tx.clone(), factory.clone(), wake.clone());
+                std::thread::Builder::new()
+                    .name(format!("render-{n}"))
+                    .spawn(move || worker_loop(n, &inner, &tx, factory(), &*wake))
+                    .expect("spawn render worker")
+            })
+            .collect();
+        Self {
+            inner,
+            done,
+            threads,
+        }
+    }
+
+    fn broadcast(&self, make: impl Fn() -> Ctl) {
+        let mut st = self.inner.state.lock();
+        for q in &mut st.ctl {
+            q.push_back(make());
+        }
+        self.inner.work.notify_all();
     }
 
     /// Every worker opens its own copy of the document.
     pub fn open(&self, doc: DocId, path: PathBuf) {
-        let _ = (doc, path);
+        self.broadcast(|| Ctl::Open(doc, path.clone()));
     }
 
     pub fn close(&self, doc: DocId) {
-        let _ = doc;
+        self.broadcast(|| Ctl::Close(doc));
     }
 
     /// Replace the wanted tiles, most important first.
     pub fn want(&self, tiles: Vec<TileKey>) {
-        let _ = tiles;
+        self.inner.state.lock().queue.want(tiles);
+        self.inner.work.notify_all();
     }
 
     /// Tiles queued and in flight, for stats.
     pub fn backlog(&self) -> (usize, usize) {
-        (0, 0)
+        let st = self.inner.state.lock();
+        (st.queue.pending(), st.queue.in_flight())
+    }
+}
+
+impl Drop for Scheduler {
+    fn drop(&mut self) {
+        self.inner.state.lock().shutdown = true;
+        self.inner.work.notify_all();
+        for t in self.threads.drain(..) {
+            let _ = t.join();
+        }
+    }
+}
+
+enum Job {
+    Ctl(Ctl),
+    Tile(TileKey),
+}
+
+fn worker_loop(
+    n: usize,
+    inner: &Inner,
+    tx: &Sender<Done>,
+    mut renderer: Box<dyn Renderer>,
+    wake: &(dyn Fn() + Send + Sync),
+) {
+    loop {
+        let job = {
+            let mut st = inner.state.lock();
+            loop {
+                if st.shutdown {
+                    return;
+                }
+                if let Some(c) = st.ctl[n].pop_front() {
+                    break Job::Ctl(c);
+                }
+                if let Some(k) = st.queue.take() {
+                    break Job::Tile(k);
+                }
+                inner.work.wait(&mut st);
+            }
+        };
+        match job {
+            Job::Ctl(Ctl::Open(doc, path)) => {
+                if let Err(msg) = renderer.open(doc, &path) {
+                    // Every worker fails the same way; report it once.
+                    if n == 0 {
+                        let _ = tx.send(Done::Error {
+                            key: None,
+                            msg: format!("{}: {msg}", path.display()),
+                        });
+                        wake();
+                    }
+                }
+            }
+            Job::Ctl(Ctl::Close(doc)) => renderer.close(doc),
+            Job::Tile(key) => {
+                let result = match renderer.render(key) {
+                    Ok(tile) => Done::Tile(tile),
+                    Err(msg) => Done::Error {
+                        key: Some(key),
+                        msg,
+                    },
+                };
+                // Send before finishing, so the key is never neither in flight nor delivered.
+                let _ = tx.send(result);
+                inner.state.lock().queue.finish(&key);
+                wake();
+            }
+        }
     }
 }

@@ -15,17 +15,26 @@ impl Queue {
     /// Replace the wanted list. Tiles already being rendered are not queued again, and
     /// tiles no longer listed are dropped (cancelled) unless already in flight.
     pub fn want(&mut self, tiles: Vec<TileKey>) {
-        let _ = tiles;
+        let mut seen = HashSet::with_capacity(tiles.len());
+        self.wanted = tiles
+            .into_iter()
+            .filter(|k| !self.in_flight.contains(k) && seen.insert(*k))
+            .collect();
     }
 
     /// The most important tile nobody is rendering; it is marked in flight.
     pub fn take(&mut self) -> Option<TileKey> {
-        None
+        if self.wanted.is_empty() {
+            return None;
+        }
+        let k = self.wanted.remove(0);
+        self.in_flight.insert(k);
+        Some(k)
     }
 
     /// A worker finished (or failed) `key`.
     pub fn finish(&mut self, key: &TileKey) {
-        let _ = key;
+        self.in_flight.remove(key);
     }
 
     pub fn pending(&self) -> usize {
