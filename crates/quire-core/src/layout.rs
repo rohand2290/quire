@@ -44,15 +44,33 @@ pub struct DocLayout {
 
 impl DocLayout {
     pub fn new(pages: &[PageInfo], zoom: f64, padding: f64) -> Self {
-        let _ = (pages, zoom, padding);
-        todo!()
+        let width = pages
+            .iter()
+            .map(|p| p.width as f64 * zoom)
+            .fold(0.0, f64::max);
+        let mut y = 0.0;
+        let mut out = Vec::with_capacity(pages.len());
+        for (i, p) in pages.iter().enumerate() {
+            if i > 0 {
+                y += padding;
+            }
+            let (w, h) = (p.width as f64 * zoom, p.height as f64 * zoom);
+            out.push([(width - w) / 2.0, y, w, h]);
+            y += h;
+        }
+        Self {
+            pages: out,
+            width,
+            height: y,
+        }
     }
 
     /// Index of the page at document-space `y`: the page whose box, plus the gap below it,
     /// contains `y`. Clamped to the first and last page.
     pub fn page_at_y(&self, y: f64) -> usize {
-        let _ = y;
-        todo!()
+        // Pages are sorted by top; the answer is the last page whose top is <= y.
+        let n = self.pages.partition_point(|p| p[1] <= y);
+        n.saturating_sub(1).min(self.pages.len().saturating_sub(1))
     }
 }
 

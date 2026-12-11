@@ -5,22 +5,38 @@ use crate::{RectF, TILE, TileKey};
 
 /// Pixel size of a page of `size` points at `scale_milli`.
 pub fn page_px(size: (f32, f32), scale_milli: u32) -> (u32, u32) {
-    let _ = (size, scale_milli);
-    todo!()
+    let s = scale_milli as f64 / 1000.0;
+    (
+        (size.0 as f64 * s).ceil() as u32,
+        (size.1 as f64 * s).ceil() as u32,
+    )
 }
 
 /// The tile's rect in device pixels within the page rendered at the key's scale:
 /// `(x, y, w, h)`. Edge tiles are cut to the page size.
 pub fn tile_rect(size: (f32, f32), key: &TileKey) -> (u32, u32, u32, u32) {
-    let _ = (size, key, TILE);
-    todo!()
+    let (pw, ph) = page_px(size, key.scale_milli);
+    let (x, y) = (key.col as u32 * TILE, key.row as u32 * TILE);
+    (
+        x,
+        y,
+        TILE.min(pw.saturating_sub(x)),
+        TILE.min(ph.saturating_sub(y)),
+    )
 }
 
 /// Where a tile (at any scale) lands in viewport space when its page is drawn at `page_rect`
 /// (logical px).
 pub fn tile_dest(page_rect: RectF, size: (f32, f32), key: &TileKey) -> RectF {
-    let _ = (page_rect, size, key);
-    todo!()
+    let (x, y, w, h) = tile_rect(size, key);
+    // Logical px per device px of this tile: (logical px per point) / (device px per point).
+    let k = page_rect.w / size.0 / (key.scale_milli as f32 / 1000.0);
+    RectF {
+        x: page_rect.x + x as f32 * k,
+        y: page_rect.y + y as f32 * k,
+        w: w as f32 * k,
+        h: h as f32 * k,
+    }
 }
 
 #[cfg(test)]
