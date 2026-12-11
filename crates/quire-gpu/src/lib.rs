@@ -140,8 +140,9 @@ impl Gpu {
         target: &wgpu::TextureView,
         viewport: (f32, f32),
         clear: [f64; 4],
-        quads: &[PageQuad<'_>],
+        scene: &Scene<'_>,
     ) {
+        let quads = scene.tiles;
         let buffers: Vec<wgpu::Buffer> = quads
             .iter()
             .map(|q| {
@@ -270,6 +271,13 @@ impl PageTexture {
             bind_group,
         }
     }
+}
+
+/// What one frame draws, bottom to top.
+pub struct Scene<'a> {
+    /// Solid rects (linear RGBA) under the tiles: page backgrounds.
+    pub under: &'a [(RectF, [f32; 4])],
+    pub tiles: &'a [PageQuad<'a>],
 }
 
 /// A texture drawn into a destination rect in viewport pixels (top-left origin).

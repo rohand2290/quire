@@ -1,11 +1,31 @@
-//! Draws through the real page pipeline into an offscreen texture and reads the pixels back.
+//! Draws through the real pipelines into an offscreen texture and reads the pixels back.
 
 use quire_core::RectF;
-use quire_gpu::{Gpu, PageQuad, PageTexture};
+use quire_gpu::{Gpu, PageQuad, PageTexture, Scene};
 
 const W: u32 = 64;
 const H: u32 = 32;
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
+
+fn target(gpu: &Gpu) -> (wgpu::Texture, wgpu::TextureView) {
+    let target = gpu.device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("target"),
+        size: wgpu::Extent3d {
+            width: W,
+            height: H,
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: FORMAT,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+        view_formats: &[],
+        texture_binding_view_dimension: None,
+    });
+    let view = target.create_view(&Default::default());
+    (target, view)
+}
 
 fn read_back(gpu: &Gpu, target: &wgpu::Texture) -> Vec<u8> {
     let bytes_per_row = W * 4; // 256: already a multiple of COPY_BYTES_PER_ROW_ALIGNMENT
@@ -49,23 +69,7 @@ fn px(rgba: &[u8], x: u32, y: u32) -> [u8; 4] {
 #[test]
 fn page_quad_draws_texture_over_clear_color() {
     let gpu = pollster::block_on(Gpu::new(None, FORMAT)).expect("gpu");
-    let target = gpu.device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("target"),
-        size: wgpu::Extent3d {
-            width: W,
-            height: H,
-            depth_or_array_layers: 1,
-        },
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format: FORMAT,
-        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
-        view_formats: &[],
-        texture_binding_view_dimension: None,
-    });
-    let view = target.create_view(&Default::default());
-
+    let (target, view) = target(&gpu);
     // A 2 x 1 texture: red on the left, green on the right.
     let tex = PageTexture::upload(&gpu, 2, 1, &[255, 0, 0, 255, 0, 255, 0, 255]);
     let quads = [PageQuad {
@@ -77,7 +81,15 @@ fn page_quad_draws_texture_over_clear_color() {
             h: 32.0,
         },
     }];
-    gpu.draw(&view, (W as f32, H as f32), [0.0, 0.0, 1.0, 1.0], &quads);
+    gpu.draw(
+        &view,
+        (W as f32, H as f32),
+        [0.0, 0.0, 1.0, 1.0],
+        &Scene {
+            under: &[],
+            tiles: &quads,
+        },
+    );
 
     let rgba = read_back(&gpu, &target);
     assert_eq!(
@@ -94,5 +106,56 @@ fn page_quad_draws_texture_over_clear_color() {
         px(&rgba, 48, 16),
         [0, 0, 255, 255],
         "outside the quad is the clear color"
+    );
+}
+
+#[test]
+fn solid_rects_draw_under_tiles() {
+    let gpu = pollster::block_on(Gpu::new(None, FORMAT)).expect("gpu");
+    let (target, view) = target(&gpu);
+    let tex = PageTexture::upload(&gpu, 1, 1, &[255, 0, 0, 255]);
+    // A white page background over the whole right half, and a red tile over its left half.
+    let under = [(
+        RectF {
+            x: 32.0,
+            y: 0.0,
+            w: 32.0,
+            h: 32.0,
+        },
+        [1.0, 1.0, 1.0, 1.0],
+    )];
+    let quads = [PageQuad {
+        texture: &tex,
+        dest: RectF {
+            x: 32.0,
+            y: 0.0,
+            w: 16.0,
+            h: 32.0,
+        },
+    }];
+    gpu.draw(
+        &view,
+        (W as f32, H as f32),
+        [0.0, 0.0, 0.0, 1.0],
+        &Scene {
+            under: &under,
+            tiles: &quads,
+        },
+    );
+    let rgba = read_back(&gpu, &target);
+    assert_eq!(
+        px(&rgba, 10, 16),
+        [0, 0, 0, 255],
+        "clear color left of the page"
+    );
+    assert_eq!(
+        px(&rgba, 40, 16),
+        [255, 0, 0, 255],
+        "tile drawn over the page background"
+    );
+    assert_eq!(
+        px(&rgba, 56, 16),
+        [255, 255, 255, 255],
+        "page background where no tile is"
     );
 }
