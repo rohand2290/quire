@@ -21,8 +21,17 @@ pub enum Value {
 
 impl fmt::Display for Value {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let _ = f;
-        todo!()
+        match self {
+            Value::Bool(b) => write!(f, "{b}"),
+            Value::Int(i) => write!(f, "{i}"),
+            Value::Float(x) => write!(f, "{x}"),
+            Value::Str(s) => f.write_str(s),
+            Value::Color(c) => {
+                let b = |x: f32| (x.clamp(0.0, 1.0) * 255.0).round() as u8;
+                write!(f, "#{:02x}{:02x}{:02x}", b(c[0]), b(c[1]), b(c[2]))?;
+                if c[3] < 1.0 { write!(f, "{:02x}", b(c[3])) } else { Ok(()) }
+            }
+        }
     }
 }
 
@@ -133,39 +142,162 @@ impl fmt::Display for ParseError {
 /// Split a line into words, honoring double quotes and backslash escapes; stop at an unquoted
 /// `#` that starts a word.
 pub fn tokenize(line: &str) -> Vec<String> {
-    let _ = line;
-    Vec::new()
+    let mut out = Vec::new();
+    let mut cur = String::new();
+    let (mut in_word, mut quoted) = (false, false);
+    let mut chars = line.chars();
+    while let Some(c) = chars.next() {
+        match c {
+            '\\' => {
+                if let Some(n) = chars.next() {
+                    cur.push(n);
+                }
+                in_word = true;
+            }
+            '"' => {
+                quoted = !quoted;
+                in_word = true;
+            }
+            '#' if !quoted && !in_word => break,
+            c if c.is_whitespace() && !quoted => {
+                if in_word {
+                    out.push(std::mem::take(&mut cur));
+                    in_word = false;
+                }
+            }
+            c => {
+                cur.push(c);
+                in_word = true;
+            }
+        }
+    }
+    if in_word {
+        out.push(cur);
+    }
+    out
 }
 
 /// `#rrggbb`, `#rrggbbaa` or `rgba(r,g,b,a)` (0-255 channels, 0-1 alpha) to linear 0-1 floats
 /// in sRGB encoding.
 pub fn parse_color(s: &str) -> Option<[f32; 4]> {
-    let _ = s;
-    None
+    let s = s.trim();
+    if let Some(hex) = s.strip_prefix('#') {
+        if !hex.chars().all(|c| c.is_ascii_hexdigit()) {
+            return None;
+        }
+        let v = u32::from_str_radix(hex, 16).ok()?;
+        let ch = |shift: u32| ((v >> shift) & 255) as f32 / 255.0;
+        return match hex.len() {
+            6 => Some([ch(16), ch(8), ch(0), 1.0]),
+            8 => Some([ch(24), ch(16), ch(8), ch(0)]),
+            _ => None,
+        };
+    }
+    let inner = s.strip_prefix("rgba(")?.strip_suffix(')')?;
+    let p: Vec<f32> = inner.split(',').map(|x| x.trim().parse().ok()).collect::<Option<_>>()?;
+    if p.len() != 4 || p.iter().any(|x| !x.is_finite()) {
+        return None;
+    }
+    Some([p[0] / 255.0, p[1] / 255.0, p[2] / 255.0, p[3]].map(|x| x.clamp(0.0, 1.0)))
 }
 
 /// Parse `s` as a value of `spec`'s kind, with range and choice checks.
 pub fn parse_value(spec: &OptionSpec, s: &str) -> Result<Value, String> {
-    let _ = (spec, s);
-    Err("todo".into())
+    let name = spec.name;
+    match spec.kind {
+        Kind::Bool => match s {
+            "true" => Ok(Value::Bool(true)),
+            "false" => Ok(Value::Bool(false)),
+            _ => Err(format!("{name}: expected true or false, got {s:?}")),
+        },
+        Kind::Int { min, max } => match s.parse::<i64>() {
+            Ok(v) if (min..=max).contains(&v) => Ok(Value::Int(v)),
+            Ok(_) => Err(format!("{name}: {s} is outside {min}..{max}")),
+            Err(_) => Err(format!("{name}: expected a whole number, got {s:?}")),
+        },
+        Kind::Float { min, max } => match s.parse::<f64>() {
+            Ok(v) if v.is_finite() && v >= min && v <= max => Ok(Value::Float(v)),
+            Ok(_) => Err(format!("{name}: {s} is outside {min}..{max}")),
+            Err(_) => Err(format!("{name}: expected a number, got {s:?}")),
+        },
+        Kind::Str => Ok(Value::Str(s.to_string())),
+        Kind::Color => parse_color(s)
+            .map(Value::Color)
+            .ok_or_else(|| format!("{name}: expected #rrggbb, #rrggbbaa or rgba(r,g,b,a), got {s:?}")),
+        Kind::Choice(choices) => {
+            if choices.contains(&s) {
+                Ok(Value::Str(s.to_string()))
+            } else {
+                Err(format!("{name}: expected one of {}, got {s:?}", choices.join(", ")))
+            }
+        }
+    }
+}
+
+/// The mode in a `[mode]` word, if the word is one.
+fn mode_word(w: &str) -> Option<Result<Mode, String>> {
+    let inner = w.strip_prefix('[')?.strip_suffix(']')?;
+    Some(Mode::parse(inner).ok_or_else(|| format!("unknown mode [{inner}]")))
 }
 
 /// One tokenized line to a directive. Blank and comment lines give `Ok(None)`.
 pub fn parse_words(words: &[String]) -> Result<Option<Directive>, String> {
-    let _ = words;
-    Ok(None)
+    let Some((cmd, rest)) = words.split_first() else { return Ok(None) };
+    if cmd.starts_with('#') {
+        return Ok(None);
+    }
+    let (mode, rest) = match (cmd.as_str(), rest.first().and_then(|w| mode_word(w))) {
+        ("map" | "unmap", Some(m)) => (m?, &rest[1..]),
+        _ => (Mode::Normal, rest),
+    };
+    let keys = |k: &str| quire_input::parse_keys(k);
+    match (cmd.as_str(), rest) {
+        ("set", []) => Err("set: missing option name".into()),
+        ("set", [name, value @ ..]) => {
+            let spec = find_option(name).ok_or_else(|| format!("set: unknown option {name:?}"))?;
+            let value = match (spec.kind, value) {
+                (Kind::Bool, []) => Value::Bool(true),
+                (_, []) => return Err(format!("set: {name} needs a value")),
+                (_, [v]) => parse_value(spec, v)?,
+                (Kind::Str, many) => Value::Str(many.join(" ")),
+                (_, _) => return Err(format!("set: too many values for {name} (quote values with spaces)")),
+            };
+            Ok(Some(Directive::Set { name: name.clone(), value }))
+        }
+        ("map", [k, command, args @ ..]) => {
+            Ok(Some(Directive::Map { mode, keys: keys(k)?, command: command.clone(), args: args.to_vec() }))
+        }
+        ("map", _) => Err("map: expected map [mode] <keys> <command> [args]".into()),
+        ("unmap", [k]) => Ok(Some(Directive::Unmap { mode, keys: keys(k)? })),
+        ("unmap", _) => Err("unmap: expected unmap [mode] <keys>".into()),
+        ("unmap-all", []) => Ok(Some(Directive::UnmapAll)),
+        ("unmap-all", _) => Err("unmap-all takes no arguments".into()),
+        ("include", [p]) => Ok(Some(Directive::Include(p.clone()))),
+        ("include", _) => Err("include: expected one path".into()),
+        (other, _) => Err(format!("unknown command {other:?}")),
+    }
 }
 
 /// `~/x` against `home`, and relative paths against `base`.
 pub fn expand_path(p: &str, base: Option<&Path>, home: Option<&Path>) -> PathBuf {
-    let _ = (p, base, home);
-    PathBuf::new()
+    if let Some(home) = home {
+        if p == "~" {
+            return home.to_path_buf();
+        }
+        if let Some(rest) = p.strip_prefix("~/") {
+            return home.join(rest);
+        }
+    }
+    let path = PathBuf::from(p);
+    match base {
+        Some(b) if path.is_relative() && !p.starts_with('~') => b.join(path),
+        _ => path,
+    }
 }
 
 /// Where the user's rc lives: `$XDG_CONFIG_HOME/quire/quirerc`, else `~/.config/quire/quirerc`.
 pub fn rc_path(home: &Path, xdg_config_home: Option<&Path>) -> PathBuf {
-    let _ = (home, xdg_config_home);
-    PathBuf::new()
+    xdg_config_home.map(Path::to_path_buf).unwrap_or_else(|| home.join(".config")).join("quire").join("quirerc")
 }
 
 /// The result of reading the rc and everything it includes.
@@ -179,15 +311,57 @@ pub struct Parsed {
 
 /// Parse rc text that came from `file`, following includes (cycles are errors).
 pub fn parse_text(text: &str, file: &Path, home: Option<&Path>) -> Parsed {
-    let _ = (text, file, home);
-    Parsed::default()
+    let mut out = Parsed::default();
+    let mut seen = vec![canonical(file)];
+    parse_into(text, file, home, &mut seen, &mut out);
+    out
 }
 
 /// Parse a file; a missing top-level file is not an error (there is no rc yet), but it is
 /// still listed in `files` so creating it is noticed.
 pub fn parse_file(path: &Path, home: Option<&Path>) -> Parsed {
-    let _ = (path, home);
-    Parsed::default()
+    let mut out = Parsed { files: vec![path.to_path_buf()], ..Default::default() };
+    match std::fs::read_to_string(path) {
+        Ok(text) => {
+            let mut seen = vec![canonical(path)];
+            parse_into(&text, path, home, &mut seen, &mut out);
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => out.errors.push(ParseError { file: path.into(), line: 0, msg: format!("cannot read: {e}") }),
+    }
+    out
+}
+
+fn canonical(p: &Path) -> PathBuf {
+    p.canonicalize().unwrap_or_else(|_| p.to_path_buf())
+}
+
+fn parse_into(text: &str, file: &Path, home: Option<&Path>, seen: &mut Vec<PathBuf>, out: &mut Parsed) {
+    for (n, raw) in text.lines().enumerate() {
+        let err = |msg: String| ParseError { file: file.to_path_buf(), line: n + 1, msg };
+        match parse_words(&tokenize(raw)) {
+            Ok(None) => {}
+            Ok(Some(Directive::Include(p))) => {
+                let path = expand_path(&p, file.parent(), home);
+                out.files.push(path.clone());
+                let canon = canonical(&path);
+                if seen.contains(&canon) {
+                    out.errors.push(err(format!("include cycle: {p}")));
+                    continue;
+                }
+                match std::fs::read_to_string(&path) {
+                    Ok(t) => {
+                        seen.push(canon);
+                        parse_into(&t, &path, home, seen, out);
+                        seen.pop();
+                    }
+                    Err(e) => out.errors.push(err(format!("include {p}: {e}"))),
+                }
+            }
+            Ok(Some(d)) => out.directives.push(d),
+            Err(m) => out.errors.push(err(m)),
+        }
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -199,21 +373,61 @@ pub struct Config {
 impl Default for Config {
     /// Option defaults plus the built-in bindings.
     fn default() -> Self {
-        Config { values: BTreeMap::new(), keymaps: HashMap::new() }
+        let values = OPTIONS.iter().filter_map(|o| parse_value(o, o.default).ok().map(|v| (o.name, v))).collect();
+        let mut c = Config { values, keymaps: HashMap::new() };
+        for d in parse_text(DEFAULT_RC, Path::new("default.quirerc"), None).directives {
+            let _ = c.apply(&d);
+        }
+        c
     }
 }
 
 impl Config {
     /// Apply one directive. Include directives are resolved by the parser and ignored here.
     pub fn apply(&mut self, d: &Directive) -> Result<(), String> {
-        let _ = d;
+        match d {
+            Directive::Set { name, value } => {
+                let spec = find_option(name).ok_or_else(|| format!("unknown option {name:?}"))?;
+                let ok = matches!(
+                    (spec.kind, value),
+                    (Kind::Bool, Value::Bool(_))
+                        | (Kind::Int { .. }, Value::Int(_))
+                        | (Kind::Float { .. }, Value::Float(_))
+                        | (Kind::Str | Kind::Choice(_), Value::Str(_))
+                        | (Kind::Color, Value::Color(_))
+                );
+                if !ok {
+                    return Err(format!("{name}: wrong kind of value {value}"));
+                }
+                self.values.insert(spec.name, value.clone());
+            }
+            Directive::Map { mode, keys, command, args } => {
+                self.keymaps
+                    .entry(*mode)
+                    .or_default()
+                    .bind(keys, Binding { command: command.clone(), args: args.clone() });
+            }
+            Directive::Unmap { mode, keys } => {
+                if let Some(m) = self.keymaps.get_mut(mode) {
+                    m.unbind(keys);
+                }
+            }
+            Directive::UnmapAll => self.keymaps.clear(),
+            Directive::Include(_) => {}
+        }
         Ok(())
     }
 
     /// Defaults, then `parsed` in order. Returns the config and every error.
     pub fn from_parsed(parsed: &Parsed) -> (Config, Vec<ParseError>) {
-        let _ = parsed;
-        (Config::default(), Vec::new())
+        let mut c = Config::default();
+        let mut errors = parsed.errors.clone();
+        for d in &parsed.directives {
+            if let Err(msg) = c.apply(d) {
+                errors.push(ParseError { file: PathBuf::new(), line: 0, msg });
+            }
+        }
+        (c, errors)
     }
 
     pub fn get(&self, name: &str) -> Option<&Value> {

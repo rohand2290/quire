@@ -24,7 +24,8 @@ fn tokenizes_words_quotes_escapes_and_comments() {
     assert_eq!(w(r"map a\ b x"), vec!["map", "a b", "x"]);
     assert_eq!(w("set recolor true # trailing"), vec!["set", "recolor", "true"]);
     assert_eq!(w(r##"set default-bg "#282828""##), vec!["set", "default-bg", "#282828"]);
-    assert_eq!(w("map # goto top"), Vec::<String>::new(), "a word starting with # is a comment");
+    assert_eq!(w("map # goto top"), vec!["map"], "a word starting with # starts a comment");
+    assert_eq!(w(r"map \# goto top"), vec!["map", "#", "goto", "top"], "escaped # is a key");
     assert_eq!(w("map a# goto"), vec!["map", "a#", "goto"], "# inside a word is kept");
     assert!(w("   ").is_empty());
     assert!(w("# just a comment").is_empty());
