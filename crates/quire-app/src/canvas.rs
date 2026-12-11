@@ -8,7 +8,7 @@ use std::time::Instant;
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
-use objc2_app_kit::{NSEvent, NSResponder, NSView};
+use objc2_app_kit::{NSEvent, NSEventPhase, NSResponder, NSView};
 use objc2_foundation::{NSObject, NSRect, NSRunLoop, NSRunLoopCommonModes, NSSize};
 use objc2_quartz_core::{CADisplayLink, CAFrameRateRange};
 use quire_core::{App, DocId, Document, Effect, Event, Settings, TileKey};
@@ -46,6 +46,7 @@ pub struct CanvasIvars {
     link: OnceCell<Retained<CADisplayLink>>,
     /// Seconds the last frame spent waiting for a drawable (vsync), excluded from work time.
     acquire_wait: Cell<f64>,
+    first_page_logged: Cell<bool>,
 }
 
 define_class!(
@@ -105,6 +106,9 @@ define_class!(
             let p = self.convertPoint_fromView(ev.locationInWindow(), None);
             let factor = 1.0 + ev.magnification();
             self.send(Event::Magnify { factor, at: (p.x as f32, p.y as f32) });
+            if ev.phase().intersects(NSEventPhase::Ended | NSEventPhase::Cancelled) {
+                self.send(Event::MagnifyEnded);
+            }
         }
 
         // View menu items; they share the core command table with key bindings (M2).
@@ -158,6 +162,7 @@ impl CanvasView {
             dirty: Cell::new(true),
             link: OnceCell::new(),
             acquire_wait: Cell::new(0.0),
+            first_page_logged: Cell::new(false),
         };
         let this = Self::alloc(mtm).set_ivars(ivars);
         // SAFETY: NSView's designated initializer.
@@ -165,9 +170,11 @@ impl CanvasView {
         this.setWantsLayer(true);
         let id = shell::with(|s| s.register(&this));
         this.ivars().state.borrow_mut().id = id;
-        this.create_surface();
+        // Request the first tiles before setting up the GPU, so the workers' first (cold)
+        // PDFKit render overlaps surface and device creation.
         this.send_resize();
         this.send(Event::DocOpened(doc));
+        this.create_surface();
         this.start_display_link();
         this
     }
@@ -183,6 +190,7 @@ impl CanvasView {
             Ok(s) => s,
             Err(e) => return log::error!("surface: {e}"),
         };
+        log::debug!("surface at {:.0} ms", crate::since_start_ms());
         let ok = shell::with(|s| {
             if s.gpu.is_none() {
                 match pollster::block_on(Gpu::with_instance(s.instance.clone(), Some(&surface), SURFACE_FORMAT)) {
@@ -192,6 +200,7 @@ impl CanvasView {
             }
             s.gpu.is_some()
         });
+        log::debug!("gpu ready at {:.0} ms", crate::since_start_ms());
         if ok {
             self.ivars().state.borrow_mut().surface = Some(surface);
         }
@@ -273,6 +282,9 @@ impl CanvasView {
         let mut blank = false;
         if self.ivars().dirty.replace(false) || bench_running {
             blank = self.draw();
+            if !blank && !self.ivars().first_page_logged.replace(true) {
+                log::info!("first page on screen {:.0} ms after launch", crate::since_start_ms());
+            }
         }
         if bench_running {
             let cache_mb = shell::with(|s| s.cache.bytes()) as f64 / (1 << 20) as f64;

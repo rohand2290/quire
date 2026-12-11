@@ -20,8 +20,18 @@ fn main() {
     std::process::exit(1);
 }
 
+/// Process start, for the "first page on screen" log line.
+#[cfg(target_os = "macos")]
+static STARTED: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+
+#[cfg(target_os = "macos")]
+fn since_start_ms() -> f64 {
+    STARTED.get().map(|t| t.elapsed().as_secs_f64() * 1000.0).unwrap_or(0.0)
+}
+
 #[cfg(target_os = "macos")]
 fn main() {
+    STARTED.get_or_init(std::time::Instant::now);
     env_logger::init();
     app::run();
 }
@@ -61,6 +71,7 @@ mod app {
             #[unsafe(method(applicationDidFinishLaunching:))]
             fn did_finish_launching(&self, _n: &NSNotification) {
                 let mtm = self.mtm();
+                log::debug!("launched at {:.0} ms", crate::since_start_ms());
                 crate::menu::install_main_menu(mtm);
                 // Files passed on the command line: `quire paper.pdf`.
                 for path in crate::args::paths_from_args(std::env::args().skip(1)) {

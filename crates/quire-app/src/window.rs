@@ -27,6 +27,7 @@ pub fn make_document_window(
         .collect::<Result<_, _>>()
         .map_err(|e| format!("{}: {e}", path.display()))?;
     drop(doc);
+    log::debug!("pdf read ({} pages) at {:.0} ms", pages.len(), crate::since_start_ms());
     let first = pages[0].clone();
 
     // Size the window to the first page's aspect ratio, 90 % of the screen height at most.

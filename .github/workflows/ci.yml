@@ -15,7 +15,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
-      - run: cargo test -p quire-core -p quire-pdf --lib
+      - run: cargo test -p quire-core -p quire-render && cargo test -p quire-pdf --lib
   coverage:
     runs-on: ubuntu-latest
     steps:
@@ -23,4 +23,4 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with: { components: "llvm-tools-preview" }
       - uses: taiki-e/install-action@cargo-llvm-cov
-      - run: cargo llvm-cov -p quire-core --fail-under-lines 80
+      - run: cargo llvm-cov -p quire-core -p quire-render --fail-under-lines 80

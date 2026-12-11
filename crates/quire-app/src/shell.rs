@@ -21,8 +21,9 @@ pub const SURFACE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Bgra8UnormS
 const RENDER_THREADS: usize = 3;
 /// `cache-size` default: 512 MB of tile textures.
 const CACHE_BYTES: usize = 512 << 20;
-/// Upload at most this many bytes of finished tiles per frame, to keep frames short.
-const UPLOAD_BUDGET: usize = 24 << 20;
+/// Stop uploading finished tiles after this long in one frame (at least one tile always goes),
+/// so a burst of fast renders cannot push a frame past its deadline.
+const UPLOAD_BUDGET: std::time::Duration = std::time::Duration::from_micros(2000);
 
 static WAKE_PENDING: AtomicBool = AtomicBool::new(false);
 
@@ -129,15 +130,18 @@ impl Shell {
     /// Upload finished tiles, up to the per-frame budget. Returns (tiles uploaded, more waiting).
     pub fn drain(&mut self) -> (usize, bool) {
         let Some(gpu) = self.gpu.clone() else { return (0, false) };
-        let (mut bytes, mut n) = (0, 0);
-        while bytes < UPLOAD_BUDGET {
+        let started = std::time::Instant::now();
+        let mut n = 0;
+        while n == 0 || started.elapsed() < UPLOAD_BUDGET {
             match self.scheduler.done.try_recv() {
                 Ok(Done::Tile(t)) => {
                     if !self.open_docs.contains(&t.key.doc) {
                         continue;
                     }
+                    if self.cache.is_empty() {
+                        log::debug!("first tile {:?} uploaded at {:.0} ms", t.key, crate::since_start_ms());
+                    }
                     let tex = PageTexture::upload(&gpu, t.w, t.h, &t.rgba);
-                    bytes += tex.bytes();
                     n += 1;
                     let size = tex.bytes();
                     self.cache.insert(t.key, tex, size);
