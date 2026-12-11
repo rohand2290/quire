@@ -1,12 +1,19 @@
 //! Pure Rust state for Quire. No objc2, wgpu or PDFKit: builds and tests on any OS.
 //!
-//! M0 holds only the plain data types shared with the PDF backend. The state machine
-//! (`App`, `Event`, `Effect`) arrives in M1.
+//! The core is a state machine: the shell feeds it `Event`s, it answers with `Effect`s, and
+//! `App::frame` describes what to draw.
+
+pub mod app;
+pub mod layout;
+pub mod tiles;
+
+pub use app::{App, Settings};
 
 pub type PageIndex = u32;
 pub type DocId = u32;
 
 /// Rect in PDF points, origin top-left of the page as displayed (after rotation).
+/// Also used for logical-pixel rects in viewport space, where noted.
 #[derive(Clone, Copy, Debug, PartialEq, Default)]
 pub struct RectF {
     pub x: f32,
@@ -31,4 +38,112 @@ pub struct OutlineItem {
     pub children: Vec<OutlineItem>,
 }
 
-pub mod layout;
+/// An open document as the core sees it: sizes only, no PDFKit objects.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Document {
+    pub id: DocId,
+    pub path: std::path::PathBuf,
+    pub pages: Vec<PageInfo>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Fit {
+    None,
+    Width,
+    Page,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct View {
+    pub doc: DocId,
+    /// Offset of the viewport's top-left corner in document space (logical px = points * zoom).
+    /// Negative x centers a document narrower than the viewport.
+    pub scroll: (f64, f64),
+    /// 1.0 = 100 %: one PDF point per logical pixel.
+    pub zoom: f32,
+    pub fit: Fit,
+    /// Logical px.
+    pub viewport: (f32, f32),
+    /// Backing scale factor (2.0 on Retina).
+    pub scale: f32,
+}
+
+/// Square tile edge in device pixels.
+pub const TILE: u32 = 1024;
+/// Scale (device px per point, times 1000) of the small whole-page placeholder rendered for
+/// every page near the viewport. A Letter page becomes 184 x 238 px.
+pub const THUMB_SCALE_MILLI: u32 = 300;
+pub const MIN_ZOOM: f32 = 0.05;
+pub const MAX_ZOOM: f32 = 20.0;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct TileKey {
+    pub doc: DocId,
+    pub page: PageIndex,
+    pub scale_milli: u32,
+    pub col: u16,
+    pub row: u16,
+}
+
+/// Everything the shell can tell the core.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Event {
+    /// Trackpad (`precise`, in logical px) or mouse wheel (in lines). Positive dy scrolls
+    /// toward the top of the document, as AppKit reports it.
+    Scroll {
+        dx: f64,
+        dy: f64,
+        precise: bool,
+    },
+    /// Pinch: multiply zoom by `factor`, keeping the document point under `at` (logical px,
+    /// top-left origin) fixed.
+    Magnify {
+        factor: f64,
+        at: (f32, f32),
+    },
+    Resize {
+        width: f32,
+        height: f32,
+        scale: f32,
+    },
+    DocOpened(Document),
+    /// A named command with arguments, from a menu item now and from key bindings and `:`
+    /// commands in M2. Both share one table.
+    Command {
+        name: String,
+        args: Vec<String>,
+        count: Option<u32>,
+    },
+}
+
+/// Everything the core can ask the shell to do.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Effect {
+    /// Replace the set of wanted tiles, most important first. Tiles no longer listed may be
+    /// dropped from the render queue.
+    RequestTiles(Vec<TileKey>),
+    Redraw,
+}
+
+/// One screen, as plain data for the GPU.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Frame {
+    /// Logical px.
+    pub viewport: (f32, f32),
+    pub scale: f32,
+    pub pages: Vec<PageQuad>,
+}
+
+/// A visible page: where it goes and which sharp tiles cover the visible part of it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PageQuad {
+    pub doc: DocId,
+    pub page: PageIndex,
+    /// Page size in points.
+    pub size: (f32, f32),
+    /// Destination in logical px, viewport coordinates (top-left origin).
+    pub rect: RectF,
+    /// The sharp scale for this frame.
+    pub scale_milli: u32,
+    pub tiles: Vec<TileKey>,
+}

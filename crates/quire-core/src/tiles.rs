@@ -1,0 +1,76 @@
+//! Tile grid math shared by the core (what to request), the workers (what to render) and the
+//! GPU side (where a cached tile goes).
+
+use crate::{RectF, TILE, TileKey};
+
+/// Pixel size of a page of `size` points at `scale_milli`.
+pub fn page_px(size: (f32, f32), scale_milli: u32) -> (u32, u32) {
+    let _ = (size, scale_milli);
+    todo!()
+}
+
+/// The tile's rect in device pixels within the page rendered at the key's scale:
+/// `(x, y, w, h)`. Edge tiles are cut to the page size.
+pub fn tile_rect(size: (f32, f32), key: &TileKey) -> (u32, u32, u32, u32) {
+    let _ = (size, key, TILE);
+    todo!()
+}
+
+/// Where a tile (at any scale) lands in viewport space when its page is drawn at `page_rect`
+/// (logical px).
+pub fn tile_dest(page_rect: RectF, size: (f32, f32), key: &TileKey) -> RectF {
+    let _ = (page_rect, size, key);
+    todo!()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn key(scale_milli: u32, col: u16, row: u16) -> TileKey {
+        TileKey {
+            doc: 0,
+            page: 0,
+            scale_milli,
+            col,
+            row,
+        }
+    }
+
+    #[test]
+    fn page_px_rounds_up() {
+        assert_eq!(page_px((612.0, 792.0), 1000), (612, 792));
+        assert_eq!(page_px((612.0, 792.0), 2500), (1530, 1980));
+        assert_eq!(page_px((100.0, 100.0), 333), (34, 34));
+    }
+
+    #[test]
+    fn interior_tiles_are_full_and_edge_tiles_are_cut() {
+        let size = (612.0, 792.0); // 1530 x 1980 px at 2.5
+        assert_eq!(tile_rect(size, &key(2500, 0, 0)), (0, 0, 1024, 1024));
+        assert_eq!(tile_rect(size, &key(2500, 1, 0)), (1024, 0, 506, 1024));
+        assert_eq!(tile_rect(size, &key(2500, 1, 1)), (1024, 1024, 506, 956));
+    }
+
+    #[test]
+    fn tiles_outside_the_page_are_empty() {
+        assert_eq!(tile_rect((612.0, 792.0), &key(1000, 3, 0)).2, 0);
+    }
+
+    #[test]
+    fn tile_dest_maps_device_pixels_back_to_the_page_rect() {
+        // Page drawn at 300 x 396 logical px; tile rendered at 2.5 (1530 x 1980 px).
+        let rect = RectF {
+            x: 10.0,
+            y: 20.0,
+            w: 306.0,
+            h: 396.0,
+        };
+        let d = tile_dest(rect, (612.0, 792.0), &key(2500, 1, 0));
+        // 1024 device px at 2.5 px/pt = 409.6 pt; the page is drawn at 0.5 px/pt.
+        assert!((d.x - (10.0 + 204.8)).abs() < 1e-3, "{d:?}");
+        assert!((d.y - 20.0).abs() < 1e-3, "{d:?}");
+        assert!((d.w - 101.2).abs() < 1e-3, "{d:?}");
+        assert!((d.h - 204.8).abs() < 1e-3, "{d:?}");
+    }
+}

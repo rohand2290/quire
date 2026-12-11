@@ -1,6 +1,6 @@
 //! Page placement math. Pure; the shell and GPU only consume the results.
 
-use crate::RectF;
+use crate::{PageInfo, RectF};
 
 /// Scale a page to fit entirely inside `viewport` (both in logical px or points), keeping its
 /// aspect ratio, with `margin` px on every side, centered. Returns the zoom (px per point) and
@@ -32,9 +32,42 @@ pub fn fit_page(page: (f32, f32), viewport: (f32, f32), margin: f32) -> (f32, Re
     (zoom, rect)
 }
 
+/// Pages stacked vertically in one column, centered horizontally, `padding` px apart.
+/// All values in document space (logical px at a given zoom).
+#[derive(Clone, Debug, PartialEq)]
+pub struct DocLayout {
+    /// Per page: x, y, w, h.
+    pub pages: Vec<[f64; 4]>,
+    pub width: f64,
+    pub height: f64,
+}
+
+impl DocLayout {
+    pub fn new(pages: &[PageInfo], zoom: f64, padding: f64) -> Self {
+        let _ = (pages, zoom, padding);
+        todo!()
+    }
+
+    /// Index of the page at document-space `y`: the page whose box, plus the gap below it,
+    /// contains `y`. Clamped to the first and last page.
+    pub fn page_at_y(&self, y: f64) -> usize {
+        let _ = y;
+        todo!()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn page(w: f32, h: f32) -> PageInfo {
+        PageInfo {
+            width: w,
+            height: h,
+            rotation: 0,
+            label: None,
+        }
+    }
 
     #[test]
     fn tall_page_in_wide_window_fits_height_and_centers_horizontally() {
@@ -98,5 +131,46 @@ mod tests {
                 "{page:?} {vp:?}: {r:?}"
             );
         }
+    }
+
+    #[test]
+    fn pages_stack_with_padding_and_center_on_the_widest() {
+        let l = DocLayout::new(
+            &[page(600.0, 800.0), page(400.0, 300.0), page(600.0, 800.0)],
+            0.5,
+            2.0,
+        );
+        assert_eq!(l.width, 300.0);
+        assert_eq!(
+            l.pages,
+            vec![
+                [0.0, 0.0, 300.0, 400.0],
+                [50.0, 402.0, 200.0, 150.0],
+                [0.0, 554.0, 300.0, 400.0]
+            ]
+        );
+        assert_eq!(l.height, 954.0);
+    }
+
+    #[test]
+    fn page_at_y_includes_the_gap_below_each_page() {
+        let l = DocLayout::new(
+            &[page(100.0, 100.0), page(100.0, 100.0), page(100.0, 100.0)],
+            1.0,
+            10.0,
+        );
+        assert_eq!(l.page_at_y(-5.0), 0);
+        assert_eq!(l.page_at_y(0.0), 0);
+        assert_eq!(l.page_at_y(105.0), 0);
+        assert_eq!(l.page_at_y(110.0), 1);
+        assert_eq!(l.page_at_y(229.0), 2);
+        assert_eq!(l.page_at_y(10_000.0), 2);
+    }
+
+    #[test]
+    fn empty_document_has_zero_size() {
+        let l = DocLayout::new(&[], 1.0, 1.0);
+        assert_eq!((l.width, l.height, l.pages.len()), (0.0, 0.0, 0));
+        assert_eq!(l.page_at_y(50.0), 0);
     }
 }
