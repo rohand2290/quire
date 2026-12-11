@@ -1,14 +1,15 @@
-//! wgpu drawing. Holds no app state: it uploads page textures and draws quads it is given.
+//! wgpu drawing. Holds no app state: it uploads page textures and draws the scene it is given.
 
 use quire_core::RectF;
 
-/// Device, queue and the page pipeline for one output format.
+/// Device, queue and pipelines for one output format.
 pub struct Gpu {
     pub instance: wgpu::Instance,
     pub adapter: wgpu::Adapter,
     pub device: wgpu::Device,
     pub queue: wgpu::Queue,
-    pipeline: wgpu::RenderPipeline,
+    page_pipeline: wgpu::RenderPipeline,
+    rect_pipeline: wgpu::RenderPipeline,
     bind_layout: wgpu::BindGroupLayout,
     sampler: wgpu::Sampler,
 }
@@ -23,14 +24,101 @@ pub enum GpuError {
 
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
-struct Vertex {
+struct TexVertex {
     pos: [f32; 2],
     uv: [f32; 2],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+struct RectVertex {
+    pos: [f32; 2],
+    color: [f32; 4],
+}
+
+/// What one frame draws, bottom to top.
+pub struct Scene<'a> {
+    /// Solid rects (linear RGBA) under the tiles: page backgrounds.
+    pub under: &'a [(RectF, [f32; 4])],
+    pub tiles: &'a [PageQuad<'a>],
+}
+
+/// A texture drawn into a destination rect in viewport pixels (top-left origin).
+pub struct PageQuad<'a> {
+    pub texture: &'a PageTexture,
+    pub dest: RectF,
+}
+
+/// One uploaded page tile.
+pub struct PageTexture {
+    pub size: (u32, u32),
+    _texture: wgpu::Texture,
+    bind_group: wgpu::BindGroup,
 }
 
 /// A new wgpu instance with Metal enabled. Surfaces must come from the instance `Gpu` uses.
 pub fn new_instance() -> wgpu::Instance {
     wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle())
+}
+
+/// Pixel rect (top-left origin) inside a `viewport` of `(w, h)` px -> NDC `[x0, y0, x1, y1]`
+/// with y up, as the vertex shader wants it.
+pub fn rect_to_ndc(r: RectF, viewport: (f32, f32)) -> [f32; 4] {
+    let (vw, vh) = (viewport.0.max(1.0), viewport.1.max(1.0));
+    let x = |px: f32| px / vw * 2.0 - 1.0;
+    let y = |py: f32| 1.0 - py / vh * 2.0;
+    [x(r.x), y(r.y), x(r.x + r.w), y(r.y + r.h)]
+}
+
+/// Two triangles covering `r`; `make(pos, u, v)` builds each corner's vertex.
+fn quad<V>(r: RectF, viewport: (f32, f32), make: impl Fn([f32; 2], f32, f32) -> V) -> [V; 6] {
+    let [x0, y0, x1, y1] = rect_to_ndc(r, viewport);
+    [
+        make([x0, y0], 0.0, 0.0),
+        make([x0, y1], 0.0, 1.0),
+        make([x1, y0], 1.0, 0.0),
+        make([x1, y0], 1.0, 0.0),
+        make([x0, y1], 0.0, 1.0),
+        make([x1, y1], 1.0, 1.0),
+    ]
+}
+
+struct PipelineDesc<'a> {
+    label: &'a str,
+    shader: &'a wgpu::ShaderModule,
+    entries: (&'a str, &'a str),
+    layout: &'a wgpu::PipelineLayout,
+    vertex: wgpu::VertexBufferLayout<'a>,
+    format: wgpu::TextureFormat,
+    blend: Option<wgpu::BlendState>,
+}
+
+fn pipeline(device: &wgpu::Device, d: PipelineDesc<'_>) -> wgpu::RenderPipeline {
+    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some(d.label),
+        layout: Some(d.layout),
+        vertex: wgpu::VertexState {
+            module: d.shader,
+            entry_point: Some(d.entries.0),
+            compilation_options: Default::default(),
+            buffers: &[Some(d.vertex)],
+        },
+        primitive: wgpu::PrimitiveState { topology: wgpu::PrimitiveTopology::TriangleList, ..Default::default() },
+        depth_stencil: None,
+        multisample: Default::default(),
+        fragment: Some(wgpu::FragmentState {
+            module: d.shader,
+            entry_point: Some(d.entries.1),
+            compilation_options: Default::default(),
+            targets: &[Some(wgpu::ColorTargetState {
+                format: d.format,
+                blend: d.blend,
+                write_mask: wgpu::ColorWrites::ALL,
+            })],
+        }),
+        multiview_mask: None,
+        cache: None,
+    })
 }
 
 impl Gpu {
@@ -53,7 +141,7 @@ impl Gpu {
             })
             .await?;
         let (device, queue) = adapter.request_device(&Default::default()).await?;
-        let shader = device.create_shader_module(wgpu::include_wgsl!("page.wgsl"));
+
         let bind_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("page tile"),
             entries: &[
@@ -75,37 +163,50 @@ impl Gpu {
                 },
             ],
         });
-        let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        let page_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("page"),
             bind_group_layouts: &[Some(&bind_layout)],
             immediate_size: 0,
         });
-        let vertex_layout = wgpu::VertexBufferLayout {
-            array_stride: std::mem::size_of::<Vertex>() as u64,
-            step_mode: wgpu::VertexStepMode::Vertex,
-            attributes: &wgpu::vertex_attr_array![0 => Float32x2, 1 => Float32x2],
-        };
-        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("page"),
-            layout: Some(&layout),
-            vertex: wgpu::VertexState {
-                module: &shader,
-                entry_point: Some("vs_page"),
-                compilation_options: Default::default(),
-                buffers: &[Some(vertex_layout)],
-            },
-            primitive: wgpu::PrimitiveState { topology: wgpu::PrimitiveTopology::TriangleStrip, ..Default::default() },
-            depth_stencil: None,
-            multisample: Default::default(),
-            fragment: Some(wgpu::FragmentState {
-                module: &shader,
-                entry_point: Some("fs_page"),
-                compilation_options: Default::default(),
-                targets: &[Some(wgpu::ColorTargetState { format, blend: None, write_mask: wgpu::ColorWrites::ALL })],
-            }),
-            multiview_mask: None,
-            cache: None,
+        let rect_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("rect"),
+            bind_group_layouts: &[],
+            immediate_size: 0,
         });
+        let page_shader = device.create_shader_module(wgpu::include_wgsl!("page.wgsl"));
+        let rect_shader = device.create_shader_module(wgpu::include_wgsl!("rect.wgsl"));
+        let page_pipeline = pipeline(
+            &device,
+            PipelineDesc {
+                label: "page",
+                shader: &page_shader,
+                entries: ("vs_page", "fs_page"),
+                layout: &page_layout,
+                vertex: wgpu::VertexBufferLayout {
+                    array_stride: std::mem::size_of::<TexVertex>() as u64,
+                    step_mode: wgpu::VertexStepMode::Vertex,
+                    attributes: &wgpu::vertex_attr_array![0 => Float32x2, 1 => Float32x2],
+                },
+                format,
+                blend: None,
+            },
+        );
+        let rect_pipeline = pipeline(
+            &device,
+            PipelineDesc {
+                label: "rect",
+                shader: &rect_shader,
+                entries: ("vs_rect", "fs_rect"),
+                layout: &rect_layout,
+                vertex: wgpu::VertexBufferLayout {
+                    array_stride: std::mem::size_of::<RectVertex>() as u64,
+                    step_mode: wgpu::VertexStepMode::Vertex,
+                    attributes: &wgpu::vertex_attr_array![0 => Float32x2, 1 => Float32x4],
+                },
+                format,
+                blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+            },
+        );
         // Linear filtering: page tiles are drawn near 1:1, and stretched placeholders blur nicely.
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("page tile"),
@@ -113,32 +214,38 @@ impl Gpu {
             min_filter: wgpu::FilterMode::Linear,
             ..Default::default()
         });
-        Ok(Self { instance, adapter, device, queue, pipeline, bind_layout, sampler })
+        Ok(Self { instance, adapter, device, queue, page_pipeline, rect_pipeline, bind_layout, sampler })
     }
 
-    /// One render pass: clear to `clear` (linear RGBA), then draw each quad.
+    fn vertex_buffer(&self, label: &str, bytes: &[u8]) -> Option<wgpu::Buffer> {
+        if bytes.is_empty() {
+            return None;
+        }
+        let buf = self.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some(label),
+            size: bytes.len() as u64,
+            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        self.queue.write_buffer(&buf, 0, bytes);
+        Some(buf)
+    }
+
+    /// One render pass: clear to `clear` (linear RGBA), then draw the scene bottom to top.
     pub fn draw(&self, target: &wgpu::TextureView, viewport: (f32, f32), clear: [f64; 4], scene: &Scene<'_>) {
-        let quads = scene.tiles;
-        let buffers: Vec<wgpu::Buffer> = quads
+        let rects: Vec<RectVertex> = scene
+            .under
             .iter()
-            .map(|q| {
-                let [x0, y0, x1, y1] = rect_to_ndc(q.dest, viewport);
-                let verts = [
-                    Vertex { pos: [x0, y0], uv: [0.0, 0.0] },
-                    Vertex { pos: [x0, y1], uv: [0.0, 1.0] },
-                    Vertex { pos: [x1, y0], uv: [1.0, 0.0] },
-                    Vertex { pos: [x1, y1], uv: [1.0, 1.0] },
-                ];
-                let buf = self.device.create_buffer(&wgpu::BufferDescriptor {
-                    label: Some("page quad"),
-                    size: std::mem::size_of_val(&verts) as u64,
-                    usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
-                    mapped_at_creation: false,
-                });
-                self.queue.write_buffer(&buf, 0, bytemuck::cast_slice(&verts));
-                buf
-            })
+            .flat_map(|(r, c)| quad(*r, viewport, |pos, _, _| RectVertex { pos, color: *c }))
             .collect();
+        let tiles: Vec<TexVertex> = scene
+            .tiles
+            .iter()
+            .flat_map(|q| quad(q.dest, viewport, |pos, u, v| TexVertex { pos, uv: [u, v] }))
+            .collect();
+        let rect_buf = self.vertex_buffer("rects", bytemuck::cast_slice(&rects));
+        let tile_buf = self.vertex_buffer("tiles", bytemuck::cast_slice(&tiles));
+
         let mut enc = self.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("frame") });
         {
             let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -157,22 +264,23 @@ impl Gpu {
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
-            pass.set_pipeline(&self.pipeline);
-            for (q, buf) in quads.iter().zip(&buffers) {
-                pass.set_bind_group(0, &q.texture.bind_group, &[]);
+            if let Some(buf) = &rect_buf {
+                pass.set_pipeline(&self.rect_pipeline);
                 pass.set_vertex_buffer(0, buf.slice(..));
-                pass.draw(0..4, 0..1);
+                pass.draw(0..rects.len() as u32, 0..1);
+            }
+            if let Some(buf) = &tile_buf {
+                pass.set_pipeline(&self.page_pipeline);
+                pass.set_vertex_buffer(0, buf.slice(..));
+                for (i, q) in scene.tiles.iter().enumerate() {
+                    pass.set_bind_group(0, &q.texture.bind_group, &[]);
+                    let first = i as u32 * 6;
+                    pass.draw(first..first + 6, 0..1);
+                }
             }
         }
         self.queue.submit([enc.finish()]);
     }
-}
-
-/// One uploaded page tile.
-pub struct PageTexture {
-    pub size: (u32, u32),
-    _texture: wgpu::Texture,
-    bind_group: wgpu::BindGroup,
 }
 
 impl PageTexture {
@@ -207,28 +315,11 @@ impl PageTexture {
         });
         Self { size: (w, h), _texture: texture, bind_group }
     }
-}
 
-/// What one frame draws, bottom to top.
-pub struct Scene<'a> {
-    /// Solid rects (linear RGBA) under the tiles: page backgrounds.
-    pub under: &'a [(RectF, [f32; 4])],
-    pub tiles: &'a [PageQuad<'a>],
-}
-
-/// A texture drawn into a destination rect in viewport pixels (top-left origin).
-pub struct PageQuad<'a> {
-    pub texture: &'a PageTexture,
-    pub dest: RectF,
-}
-
-/// Pixel rect (top-left origin) inside a `viewport` of `(w, h)` px -> NDC `[x0, y0, x1, y1]`
-/// with y up, as the vertex shader wants it.
-pub fn rect_to_ndc(r: RectF, viewport: (f32, f32)) -> [f32; 4] {
-    let (vw, vh) = (viewport.0.max(1.0), viewport.1.max(1.0));
-    let x = |px: f32| px / vw * 2.0 - 1.0;
-    let y = |py: f32| 1.0 - py / vh * 2.0;
-    [x(r.x), y(r.y), x(r.x + r.w), y(r.y + r.h)]
+    /// GPU memory used by the texture.
+    pub fn bytes(&self) -> usize {
+        self.size.0 as usize * self.size.1 as usize * 4
+    }
 }
 
 #[cfg(test)]
