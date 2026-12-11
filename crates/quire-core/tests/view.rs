@@ -259,3 +259,35 @@ fn events_before_a_document_opens_do_nothing() {
     assert!(app.handle(Event::Scroll { dx: 0.0, dy: -10.0, precise: true }).is_empty());
     assert!(app.frame().pages.is_empty());
 }
+
+fn sharp_scales(fx: &[Effect]) -> std::collections::BTreeSet<u32> {
+    requested(fx).iter().map(|t| t.scale_milli).filter(|s| *s != THUMB_SCALE_MILLI).collect()
+}
+
+#[test]
+fn pinching_requests_tiles_on_a_coarse_scale_ladder_rounded_up() {
+    let mut app = app();
+    // Zoom 1.0 -> 1.05 x Retina 2 = 2100 milli; the ladder step above is 2^(5/4) = 2.378.
+    let fx = app.handle(Event::Magnify { factor: 1.05, at: (306.0, 400.0) });
+    assert_eq!(sharp_scales(&fx).into_iter().collect::<Vec<_>>(), vec![2378]);
+    // A little more pinching stays on the same rung: no new renders.
+    let fx = app.handle(Event::Magnify { factor: 1.05, at: (306.0, 400.0) });
+    assert_eq!(sharp_scales(&fx).into_iter().collect::<Vec<_>>(), vec![2378]);
+    assert_eq!(app.frame().pages[0].scale_milli, 2378);
+}
+
+#[test]
+fn ending_the_pinch_requests_the_exact_scale() {
+    let mut app = app();
+    app.handle(Event::Magnify { factor: 1.05, at: (306.0, 400.0) });
+    let fx = app.handle(Event::MagnifyEnded);
+    assert_eq!(sharp_scales(&fx).into_iter().collect::<Vec<_>>(), vec![2100]);
+    assert!(fx.contains(&Effect::Redraw));
+}
+
+#[test]
+fn other_zoom_changes_use_the_exact_scale() {
+    let mut app = app();
+    let fx = cmd(&mut app, "zoom", &["105"]);
+    assert_eq!(sharp_scales(&fx).into_iter().collect::<Vec<_>>(), vec![2100]);
+}

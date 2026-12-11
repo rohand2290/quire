@@ -44,6 +44,8 @@ pub struct CanvasIvars {
     /// Outside the RefCell: set from wake-ups while the state may be borrowed.
     dirty: Cell<bool>,
     link: OnceCell<Retained<CADisplayLink>>,
+    /// Seconds the last frame spent waiting for a drawable (vsync), excluded from work time.
+    acquire_wait: Cell<f64>,
 }
 
 define_class!(
@@ -76,6 +78,12 @@ define_class!(
         fn did_move_to_window(&self) {
             // SAFETY: forwarding to NSView's implementation.
             let _: () = unsafe { msg_send![super(self), viewDidMoveToWindow] };
+            let hz = self.window().and_then(|w| w.screen()).map(|s| s.maximumFramesPerSecond()).unwrap_or(60);
+            if let Ok(mut st) = self.ivars().state.try_borrow_mut()
+                && let Some(b) = st.bench.as_mut()
+            {
+                b.set_refresh_hz(hz as f64);
+            }
             self.send_resize();
         }
 
@@ -145,7 +153,12 @@ impl CanvasView {
             bench: Bench::from_env(),
             closed: false,
         };
-        let ivars = CanvasIvars { state: RefCell::new(state), dirty: Cell::new(true), link: OnceCell::new() };
+        let ivars = CanvasIvars {
+            state: RefCell::new(state),
+            dirty: Cell::new(true),
+            link: OnceCell::new(),
+            acquire_wait: Cell::new(0.0),
+        };
         let this = Self::alloc(mtm).set_ivars(ivars);
         // SAFETY: NSView's designated initializer.
         let this: Retained<Self> = unsafe { msg_send![super(this), initWithFrame: frame] };
@@ -265,7 +278,9 @@ impl CanvasView {
             let cache_mb = shell::with(|s| s.cache.bytes()) as f64 / (1 << 20) as f64;
             let mut st = self.ivars().state.borrow_mut();
             let Some(b) = st.bench.as_mut() else { return };
-            let finished = b.record(timestamp, started.elapsed().as_secs_f64(), blank, cache_mb);
+            // CPU work only: the wait for a free drawable is vsync, not work.
+            let work = started.elapsed().as_secs_f64() - self.ivars().acquire_wait.replace(0.0);
+            let finished = b.record(timestamp, work, blank, cache_mb);
             if finished {
                 if let Some(b) = st.bench.take() {
                     b.finish(cache_mb);
@@ -301,7 +316,10 @@ impl CanvasView {
             surface.configure(&gpu.device, &config);
             st.configured = px;
         }
-        let surface_tex = match st.surface.as_ref().expect("surface").get_current_texture() {
+        let waited = Instant::now();
+        let acquired = st.surface.as_ref().expect("surface").get_current_texture();
+        self.ivars().acquire_wait.set(waited.elapsed().as_secs_f64());
+        let surface_tex = match acquired {
             wgpu::CurrentSurfaceTexture::Success(f) | wgpu::CurrentSurfaceTexture::Suboptimal(f) => f,
             other => {
                 log::warn!("skipping frame: {other:?}");

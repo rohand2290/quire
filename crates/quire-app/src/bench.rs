@@ -27,6 +27,7 @@ pub struct Bench {
     max_cache_mb: f64,
     base_zoom: Option<f64>,
     prev_y: Option<f64>,
+    refresh_hz: f64,
 }
 
 impl Bench {
@@ -52,6 +53,7 @@ impl Bench {
             max_cache_mb: 0.0,
             base_zoom: None,
             prev_y: None,
+            refresh_hz: 60.0,
         })
     }
 
@@ -91,6 +93,12 @@ impl Bench {
         let interval = self.last.map(|l| ts - l);
         self.last = Some(ts);
         self.stats.record(interval, work, blank);
+        if blank {
+            log::debug!("blank page at t={:.3}s", ts - self.start.unwrap_or(ts));
+        }
+        if work > 0.008 {
+            log::debug!("slow frame {:.1} ms at t={:.3}s", work * 1000.0, ts - self.start.unwrap_or(ts));
+        }
         self.max_cache_mb = self.max_cache_mb.max(cache_mb);
         let elapsed = ts - self.start.unwrap_or(ts);
         if elapsed - self.last_report >= 2.0 {
@@ -104,9 +112,13 @@ impl Bench {
         elapsed >= self.seconds
     }
 
+    /// The screen's maximum refresh rate (60 Hz panels, 120 Hz ProMotion).
+    pub fn set_refresh_hz(&mut self, hz: f64) {
+        self.refresh_hz = hz.max(1.0);
+    }
+
     fn stats_period(&self) -> f64 {
-        // ProMotion runs at 120 Hz while scrolling; measure against that.
-        1.0 / 120.0
+        1.0 / self.refresh_hz
     }
 
     pub fn finish(self, cache_mb: f64) {
@@ -115,8 +127,9 @@ impl Bench {
         eprintln!("  frames            {}", s.frames);
         eprintln!("  fps               {:.1}", s.fps);
         eprintln!("  interval p50/p99  {:.2} / {:.2} ms (max {:.2} ms)", s.p50_ms, s.p99_ms, s.max_ms);
-        eprintln!("  dropped (>12.5ms) {}", s.dropped);
-        eprintln!("  frame work p99    {:.2} ms", s.work_p99_ms);
+        eprintln!("  display           {:.0} Hz", self.refresh_hz);
+        eprintln!("  dropped (>1.5 periods) {}", s.dropped);
+        eprintln!("  frame work p99    {:.2} ms (120 Hz budget 8.33 ms)", s.work_p99_ms);
         eprintln!("  blank-page frames {}", s.frames_with_blank_page);
         eprintln!("  tile cache        {cache_mb:.0} MB now, {:.0} MB peak", self.max_cache_mb);
     }

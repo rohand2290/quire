@@ -99,6 +99,7 @@ impl App {
                     fit: self.settings.adjust_open,
                     viewport: self.viewport,
                     scale: self.scale,
+                    pinching: false,
                 };
                 self.docs.retain(|d| d.id != doc.id);
                 self.docs.push(doc);
@@ -124,6 +125,10 @@ impl App {
                 };
                 let zoom = self.views[i].zoom * factor as f32;
                 self.zoom_about(i, zoom, (at.0 as f64, at.1 as f64));
+            }
+            Event::MagnifyEnded => {
+                let _ = self.focused_index();
+                return vec![];
             }
             Event::Command { name, args, count } => {
                 if self.focused_index().is_none() {

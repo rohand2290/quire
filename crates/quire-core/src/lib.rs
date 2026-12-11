@@ -66,6 +66,9 @@ pub struct View {
     pub viewport: (f32, f32),
     /// Backing scale factor (2.0 on Retina).
     pub scale: f32,
+    /// A pinch is in progress: tiles are requested on a coarse scale ladder so the workers
+    /// are not asked for a new scale every frame.
+    pub pinching: bool,
 }
 
 /// Square tile edge in device pixels.
@@ -101,6 +104,8 @@ pub enum Event {
         factor: f64,
         at: (f32, f32),
     },
+    /// The pinch gesture ended (AppKit's `NSEventPhaseEnded`).
+    MagnifyEnded,
     Resize {
         width: f32,
         height: f32,
