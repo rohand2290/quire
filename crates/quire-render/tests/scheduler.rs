@@ -1,0 +1,220 @@
+//! Scheduler tests with a fake renderer that records every call.
+
+use std::collections::HashMap;
+use std::path::Path;
+use std::sync::Arc;
+use std::time::Duration;
+
+use parking_lot::Mutex;
+use quire_core::{DocId, TileKey};
+use quire_render::{Done, Renderer, Scheduler, Tile};
+
+#[derive(Debug, Clone, PartialEq)]
+enum Call {
+    Open(DocId, String),
+    Close(DocId),
+    Render(TileKey),
+}
+
+struct Fake {
+    log: Arc<Mutex<Vec<Call>>>,
+    open: HashMap<DocId, ()>,
+    delay: Duration,
+}
+
+impl Renderer for Fake {
+    fn open(&mut self, doc: DocId, path: &Path) -> Result<(), String> {
+        self.log
+            .lock()
+            .push(Call::Open(doc, path.display().to_string()));
+        if path.ends_with("broken.pdf") {
+            return Err("cannot open".into());
+        }
+        self.open.insert(doc, ());
+        Ok(())
+    }
+    fn close(&mut self, doc: DocId) {
+        self.log.lock().push(Call::Close(doc));
+        self.open.remove(&doc);
+    }
+    fn render(&mut self, key: TileKey) -> Result<Tile, String> {
+        if !self.open.contains_key(&key.doc) {
+            return Err(format!("doc {} not open", key.doc));
+        }
+        std::thread::sleep(self.delay);
+        self.log.lock().push(Call::Render(key));
+        Ok(Tile {
+            key,
+            w: 1,
+            h: 1,
+            rgba: vec![key.page as u8, 0, 0, 255],
+        })
+    }
+}
+
+fn scheduler(workers: usize, delay_ms: u64) -> (Scheduler, Arc<Mutex<Vec<Call>>>) {
+    let log = Arc::new(Mutex::new(Vec::new()));
+    let l = log.clone();
+    let factory = Arc::new(move || {
+        Box::new(Fake {
+            log: l.clone(),
+            open: HashMap::new(),
+            delay: Duration::from_millis(delay_ms),
+        }) as Box<dyn Renderer>
+    });
+    (Scheduler::new(workers, factory, Arc::new(|| {})), log)
+}
+
+fn k(doc: DocId, page: u32) -> TileKey {
+    TileKey {
+        doc,
+        page,
+        scale_milli: 1000,
+        col: 0,
+        row: 0,
+    }
+}
+
+fn collect(s: &Scheduler, n: usize) -> Vec<Done> {
+    (0..n)
+        .map(|_| {
+            s.done
+                .recv_timeout(Duration::from_secs(5))
+                .expect("result within 5 s")
+        })
+        .collect()
+}
+
+#[test]
+fn every_worker_opens_its_own_copy() {
+    let (s, log) = scheduler(3, 0);
+    s.open(1, "/tmp/a.pdf".into());
+    s.want(vec![k(1, 0)]);
+    collect(&s, 1);
+    std::thread::sleep(Duration::from_millis(50));
+    let opens = log
+        .lock()
+        .iter()
+        .filter(|c| matches!(c, Call::Open(1, _)))
+        .count();
+    assert_eq!(opens, 3);
+}
+
+#[test]
+fn renders_wanted_tiles_exactly_once_and_returns_pixels() {
+    let (s, log) = scheduler(3, 1);
+    s.open(1, "/tmp/a.pdf".into());
+    let keys: Vec<_> = (0..20).map(|p| k(1, p)).collect();
+    s.want(keys.clone());
+    let done = collect(&s, 20);
+    let mut got: Vec<_> = done
+        .iter()
+        .map(|d| match d {
+            Done::Tile(t) => {
+                assert_eq!(t.rgba[0], t.key.page as u8);
+                t.key
+            }
+            Done::Error { msg, .. } => panic!("{msg}"),
+        })
+        .collect();
+    got.sort_by_key(|k| k.page);
+    assert_eq!(got, keys);
+    std::thread::sleep(Duration::from_millis(50));
+    assert!(s.done.try_recv().is_err(), "no extra results");
+    let renders = log
+        .lock()
+        .iter()
+        .filter(|c| matches!(c, Call::Render(_)))
+        .count();
+    assert_eq!(renders, 20, "no duplicate work");
+}
+
+#[test]
+fn a_single_worker_renders_in_priority_order() {
+    let (s, log) = scheduler(1, 0);
+    s.open(1, "/tmp/a.pdf".into());
+    s.want(vec![k(1, 5), k(1, 2), k(1, 9)]);
+    collect(&s, 3);
+    let order: Vec<_> = log
+        .lock()
+        .iter()
+        .filter_map(|c| match c {
+            Call::Render(k) => Some(k.page),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(order, vec![5, 2, 9]);
+}
+
+#[test]
+fn replacing_the_wanted_set_cancels_queued_tiles() {
+    let (s, log) = scheduler(1, 30);
+    s.open(1, "/tmp/a.pdf".into());
+    s.want((0..10).map(|p| k(1, p)).collect());
+    std::thread::sleep(Duration::from_millis(10)); // the worker is busy with page 0
+    s.want(vec![k(1, 42)]);
+    let done = collect(&s, 2);
+    std::thread::sleep(Duration::from_millis(100));
+    assert!(s.done.try_recv().is_err());
+    let pages: Vec<_> = done
+        .iter()
+        .filter_map(|d| match d {
+            Done::Tile(t) => Some(t.key.page),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(pages, vec![0, 42]);
+    assert_eq!(
+        log.lock()
+            .iter()
+            .filter(|c| matches!(c, Call::Render(_)))
+            .count(),
+        2
+    );
+}
+
+#[test]
+fn open_failure_and_unknown_documents_are_errors_not_panics() {
+    let (s, _log) = scheduler(1, 0);
+    s.open(1, "/tmp/broken.pdf".into());
+    let done = collect(&s, 1);
+    assert!(matches!(&done[0], Done::Error { key: None, .. }));
+    s.want(vec![k(1, 0)]);
+    let done = collect(&s, 1);
+    assert!(matches!(&done[0], Done::Error { key: Some(_), .. }));
+}
+
+#[test]
+fn close_is_delivered_to_every_worker() {
+    let (s, log) = scheduler(2, 0);
+    s.open(1, "/tmp/a.pdf".into());
+    s.close(1);
+    std::thread::sleep(Duration::from_millis(100));
+    assert_eq!(
+        log.lock()
+            .iter()
+            .filter(|c| matches!(c, Call::Close(1)))
+            .count(),
+        2
+    );
+}
+
+#[test]
+fn wake_is_called_after_each_result() {
+    let count = Arc::new(Mutex::new(0));
+    let c = count.clone();
+    let log = Arc::new(Mutex::new(Vec::new()));
+    let factory = Arc::new(move || {
+        Box::new(Fake {
+            log: log.clone(),
+            open: HashMap::new(),
+            delay: Duration::ZERO,
+        }) as Box<dyn Renderer>
+    });
+    let s = Scheduler::new(1, factory, Arc::new(move || *c.lock() += 1));
+    s.open(1, "/tmp/a.pdf".into());
+    s.want(vec![k(1, 0), k(1, 1)]);
+    collect(&s, 2);
+    std::thread::sleep(Duration::from_millis(20));
+    assert!(*count.lock() >= 2);
+}
