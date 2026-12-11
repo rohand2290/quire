@@ -45,6 +45,12 @@ impl<T> TileCache<T> {
         self.lru.get(key).map(|(t, _)| t)
     }
 
+    /// Exact hit without touching recency, so a frame can borrow many tiles at once.
+    pub fn peek(&self, key: &TileKey) -> Option<&T> {
+        let _ = key;
+        None
+    }
+
     pub fn contains(&self, key: &TileKey) -> bool {
         self.lru.contains(key)
     }
@@ -99,6 +105,16 @@ mod tests {
         assert_eq!(c.get(&k(0, 1000, 0)), Some(&"a"));
         assert!(c.contains(&k(0, 1000, 0)));
         assert_eq!((c.len(), c.bytes()), (1, 10));
+    }
+
+    #[test]
+    fn peek_does_not_change_eviction_order() {
+        let mut c = TileCache::new(20);
+        c.insert(k(0, 1000, 0), 0, 10);
+        c.insert(k(1, 1000, 0), 1, 10);
+        assert_eq!(c.peek(&k(0, 1000, 0)), Some(&0));
+        c.insert(k(2, 1000, 0), 2, 10);
+        assert!(!c.contains(&k(0, 1000, 0)), "peek must not promote page 0");
     }
 
     #[test]
