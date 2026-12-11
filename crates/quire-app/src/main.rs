@@ -1,3 +1,129 @@
-mod args;
+//! Quire: the AppKit shell. Kept thin; covered by the manual acceptance checks.
 
-fn main() {}
+mod args;
+#[cfg(target_os = "macos")]
+mod canvas;
+#[cfg(target_os = "macos")]
+mod menu;
+#[cfg(target_os = "macos")]
+mod window;
+
+#[cfg(not(target_os = "macos"))]
+fn main() {
+    eprintln!("Quire runs on macOS only.");
+    std::process::exit(1);
+}
+
+#[cfg(target_os = "macos")]
+fn main() {
+    env_logger::init();
+    app::run();
+}
+
+#[cfg(target_os = "macos")]
+mod app {
+    use std::cell::RefCell;
+    use std::path::PathBuf;
+
+    use objc2::rc::Retained;
+    use objc2::runtime::{AnyObject, ProtocolObject};
+    use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send};
+    use objc2_app_kit::{
+        NSAlert, NSApplication, NSApplicationActivationPolicy, NSApplicationDelegate,
+        NSModalResponseOK, NSOpenPanel, NSWindow,
+    };
+    use objc2_foundation::{NSArray, NSNotification, NSObject, NSObjectProtocol, NSString, NSURL};
+
+    #[derive(Default)]
+    pub struct DelegateIvars {
+        windows: RefCell<Vec<Retained<NSWindow>>>,
+    }
+
+    define_class!(
+        // SAFETY: NSObject has no subclassing requirements; AppDelegate has no Drop impl.
+        #[unsafe(super(NSObject))]
+        #[thread_kind = MainThreadOnly]
+        #[ivars = DelegateIvars]
+        pub struct AppDelegate;
+
+        unsafe impl NSObjectProtocol for AppDelegate {}
+
+        unsafe impl NSApplicationDelegate for AppDelegate {
+            #[unsafe(method(applicationDidFinishLaunching:))]
+            fn did_finish_launching(&self, _n: &NSNotification) {
+                let mtm = self.mtm();
+                crate::menu::install_main_menu(mtm);
+                // Files passed on the command line: `quire paper.pdf`.
+                for path in crate::args::paths_from_args(std::env::args().skip(1)) {
+                    self.open_path(path);
+                }
+                NSApplication::sharedApplication(mtm).activate();
+            }
+
+            // Finder double-click, Open With, `open -a Quire x.pdf`, drag onto the Dock icon.
+            #[unsafe(method(application:openURLs:))]
+            fn open_urls(&self, _app: &NSApplication, urls: &NSArray<NSURL>) {
+                for url in urls.iter() {
+                    if let Some(p) = url.path() {
+                        self.open_path(PathBuf::from(p.to_string()));
+                    }
+                }
+            }
+
+            #[unsafe(method(applicationShouldTerminateAfterLastWindowClosed:))]
+            fn quit_after_last(&self, _app: &NSApplication) -> bool {
+                true
+            }
+        }
+
+        impl AppDelegate {
+            /// File > Open... (Cmd-O).
+            #[unsafe(method(openDocument:))]
+            fn open_document(&self, _sender: Option<&AnyObject>) {
+                let panel = NSOpenPanel::openPanel(self.mtm());
+                panel.setAllowsMultipleSelection(true);
+                if panel.runModal() == NSModalResponseOK {
+                    for url in panel.URLs().iter() {
+                        if let Some(p) = url.path() {
+                            self.open_path(PathBuf::from(p.to_string()));
+                        }
+                    }
+                }
+            }
+        }
+    );
+
+    impl AppDelegate {
+        fn new(mtm: MainThreadMarker) -> Retained<Self> {
+            let this = Self::alloc(mtm).set_ivars(DelegateIvars::default());
+            // SAFETY: NSObject's designated initializer.
+            unsafe { msg_send![super(this), init] }
+        }
+
+        fn open_path(&self, path: PathBuf) {
+            let mtm = self.mtm();
+            match crate::window::make_document_window(mtm, &path) {
+                Ok(window) => self.ivars().windows.borrow_mut().push(window),
+                Err(msg) => show_error(mtm, &msg),
+            }
+        }
+    }
+
+    /// M0 has no inputbar yet, so open errors go to an alert instead of crashing.
+    fn show_error(mtm: MainThreadMarker, msg: &str) {
+        log::error!("{msg}");
+        let alert = NSAlert::new(mtm);
+        alert.setMessageText(&NSString::from_str("Quire cannot open this file"));
+        alert.setInformativeText(&NSString::from_str(msg));
+        alert.runModal();
+    }
+
+    pub fn run() {
+        let mtm = MainThreadMarker::new().expect("main thread");
+        let app = NSApplication::sharedApplication(mtm);
+        app.setActivationPolicy(NSApplicationActivationPolicy::Regular);
+        let delegate = AppDelegate::new(mtm);
+        app.setDelegate(Some(ProtocolObject::from_ref(&*delegate)));
+        app.run();
+    }
+}

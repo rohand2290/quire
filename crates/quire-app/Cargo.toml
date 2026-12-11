@@ -9,3 +9,16 @@ name = "quire"
 path = "src/main.rs"
 
 [dependencies]
+quire-core.workspace = true
+log.workspace = true
+env_logger.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+quire-pdf.workspace = true
+quire-gpu.workspace = true
+objc2.workspace = true
+objc2-foundation.workspace = true
+objc2-app-kit.workspace = true
+wgpu.workspace = true
+raw-window-handle.workspace = true
+pollster.workspace = true

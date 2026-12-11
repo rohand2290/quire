@@ -17,10 +17,8 @@ objc2-app-kit = "0.3.2"
 objc2-pdf-kit = { version = "0.3.2", features = ["objc2-core-graphics", "objc2-app-kit"] }
 objc2-core-graphics = "0.3.2"
 objc2-core-foundation = "0.3.2"
-objc2-quartz-core = "0.3.2"
 wgpu = { version = "31", default-features = false, features = ["metal", "wgsl"] }
 raw-window-handle = "0.6"
-anyhow = "1"
 thiserror = "2"
 log = "0.4"
 env_logger = "0.11"
