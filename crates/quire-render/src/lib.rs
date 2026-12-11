@@ -2,6 +2,7 @@
 //! threads that each own their own PDF documents, and an LRU cache with a byte budget.
 
 pub mod cache;
+pub mod compose;
 #[cfg(target_os = "macos")]
 pub mod pdf;
 pub mod queue;

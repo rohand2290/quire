@@ -1,0 +1,122 @@
+//! Turns a core `Frame` plus what is in the tile cache into draw lists: page backgrounds,
+//! then placeholders (the page thumbnail, then the nearest cached scale), then sharp tiles.
+//! Pure and generic over the cached tile type, so it is tested without a GPU.
+
+use quire_core::{Frame, RectF, THUMB_SCALE_MILLI, TileKey};
+
+use crate::TileCache;
+
+/// One frame's draw lists, in device pixels.
+#[derive(Debug, Default, PartialEq)]
+pub struct Composition {
+    /// Page backgrounds.
+    pub pages: Vec<RectF>,
+    /// Tiles to draw, bottom to top.
+    pub tiles: Vec<(TileKey, RectF)>,
+    /// Visible pages with nothing but a background: a blank frame for that page.
+    pub blank_pages: usize,
+    /// Sharp tiles the frame wants that are not cached yet.
+    pub missing: Vec<TileKey>,
+}
+
+pub fn compose<T>(frame: &Frame, cache: &TileCache<T>) -> Composition {
+    let _ = (frame, cache, THUMB_SCALE_MILLI);
+    Composition::default()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use quire_core::PageQuad;
+
+    const LETTER: (f32, f32) = (612.0, 792.0);
+
+    fn frame(pages: Vec<PageQuad>) -> Frame {
+        Frame { viewport: (612.0, 800.0), scale: 2.0, pages }
+    }
+
+    /// Page `p` at logical y, zoom 1, sharp scale 2000 with its 2 x 2 tiles all visible.
+    fn page(p: u32, y: f32) -> PageQuad {
+        let tiles = (0..2).flat_map(|row| (0..2).map(move |col| sharp(p, col, row))).collect();
+        PageQuad {
+            doc: 0,
+            page: p,
+            size: LETTER,
+            rect: RectF { x: 0.0, y, w: 612.0, h: 792.0 },
+            scale_milli: 2000,
+            tiles,
+        }
+    }
+
+    fn sharp(p: u32, col: u16, row: u16) -> TileKey {
+        TileKey { doc: 0, page: p, scale_milli: 2000, col, row }
+    }
+
+    fn thumb(p: u32) -> TileKey {
+        TileKey { doc: 0, page: p, scale_milli: THUMB_SCALE_MILLI, col: 0, row: 0 }
+    }
+
+    #[test]
+    fn nothing_cached_draws_backgrounds_and_counts_blank_pages() {
+        let c = compose(&frame(vec![page(0, 0.0), page(1, 793.0)]), &TileCache::<()>::new(1 << 30));
+        assert_eq!(
+            c.pages,
+            vec![RectF { x: 0.0, y: 0.0, w: 1224.0, h: 1584.0 }, RectF { x: 0.0, y: 1586.0, w: 1224.0, h: 1584.0 }]
+        );
+        assert!(c.tiles.is_empty());
+        assert_eq!(c.blank_pages, 2);
+        assert_eq!(c.missing.len(), 8);
+    }
+
+    #[test]
+    fn thumbnail_covers_the_whole_page_until_sharp_tiles_arrive() {
+        let mut cache = TileCache::new(1 << 30);
+        cache.insert(thumb(0), (), 1);
+        let c = compose(&frame(vec![page(0, 0.0)]), &cache);
+        assert_eq!(c.blank_pages, 0);
+        assert_eq!(c.tiles.len(), 1);
+        assert_eq!(c.tiles[0].0, thumb(0));
+        // The thumbnail is 184 x 238 px for a 612 x 792 page: stretched to the page size.
+        let d = c.tiles[0].1;
+        assert!((d.w - 1224.0 * 184.0 / 183.6).abs() < 1.0 && d.x == 0.0 && d.y == 0.0, "{d:?}");
+    }
+
+    #[test]
+    fn sharp_tiles_draw_above_placeholders() {
+        let mut cache = TileCache::new(1 << 30);
+        cache.insert(sharp(0, 1, 0), (), 1);
+        cache.insert(thumb(0), (), 1);
+        let c = compose(&frame(vec![page(0, 0.0)]), &cache);
+        let keys: Vec<_> = c.tiles.iter().map(|(k, _)| *k).collect();
+        assert_eq!(keys, vec![thumb(0), sharp(0, 1, 0)]);
+        assert_eq!(c.tiles[1].1, RectF { x: 1024.0, y: 0.0, w: 200.0, h: 1024.0 });
+        assert_eq!(c.missing, vec![sharp(0, 0, 0), sharp(0, 0, 1), sharp(0, 1, 1)]);
+    }
+
+    #[test]
+    fn nearest_cached_scale_fills_in_while_zooming() {
+        let mut cache = TileCache::new(1 << 30);
+        cache.insert(thumb(0), (), 1);
+        // Tiles from the previous zoom (1.0 x Retina = 2000) while the frame wants 2.2 x 2 = 4400.
+        cache.insert(sharp(0, 0, 0), (), 1);
+        cache.insert(sharp(0, 1, 1), (), 1);
+        let mut p = page(0, 0.0);
+        p.scale_milli = 4400;
+        p.rect = RectF { x: 0.0, y: 0.0, w: 1346.4, h: 1742.4 };
+        p.tiles = vec![TileKey { doc: 0, page: 0, scale_milli: 4400, col: 0, row: 0 }];
+        let c = compose(&frame(vec![p]), &cache);
+        let keys: Vec<_> = c.tiles.iter().map(|(k, _)| *k).collect();
+        // Only the old tile that is on screen (the viewport is 1224 x 1600 device px).
+        assert_eq!(keys, vec![thumb(0), sharp(0, 0, 0)]);
+        // 1024 px at 2.0 px/pt drawn at 4.4 px/pt -> 2252.8 px.
+        assert!((c.tiles[1].1.w - 2252.8).abs() < 0.01, "{:?}", c.tiles[1].1);
+        assert_eq!(c.blank_pages, 0);
+    }
+
+    #[test]
+    fn a_page_with_only_some_sharp_tiles_is_not_blank() {
+        let mut cache = TileCache::new(1 << 30);
+        cache.insert(sharp(0, 0, 0), (), 1);
+        assert_eq!(compose(&frame(vec![page(0, 0.0)]), &cache).blank_pages, 0);
+    }
+}
