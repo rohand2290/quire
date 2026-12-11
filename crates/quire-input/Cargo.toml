@@ -1,0 +1,7 @@
+[package]
+name = "quire-input"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[dependencies]

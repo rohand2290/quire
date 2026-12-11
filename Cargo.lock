@@ -733,6 +733,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "quire-config"
+version = "0.1.0"
+
+[[package]]
 name = "quire-core"
 version = "0.1.0"
 
@@ -747,6 +751,10 @@ dependencies = [
  "thiserror",
  "wgpu",
 ]
+
+[[package]]
+name = "quire-input"
+version = "0.1.0"
 
 [[package]]
 name = "quire-pdf"
@@ -772,6 +780,10 @@ dependencies = [
  "quire-core",
  "quire-pdf",
 ]
+
+[[package]]
+name = "quire-ui"
+version = "0.1.0"
 
 [[package]]
 name = "quote"
