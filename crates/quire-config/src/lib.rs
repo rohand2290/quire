@@ -135,6 +135,9 @@ pub struct ParseError {
 impl fmt::Display for ParseError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let name = self.file.file_name().map(|n| n.to_string_lossy()).unwrap_or_default();
+        if name.is_empty() {
+            return f.write_str(&self.msg);
+        }
         if self.line == 0 { write!(f, "{name}: {}", self.msg) } else { write!(f, "{name}:{}: {}", self.line, self.msg) }
     }
 }
@@ -377,8 +380,9 @@ pub struct Loaded {
 /// Read `rc` and its includes and merge them over the defaults. Never fails: bad lines are
 /// skipped and reported.
 pub fn load(rc: &Path, home: Option<&Path>) -> Loaded {
-    let _ = (rc, home);
-    Loaded { config: Config::default(), errors: vec![], files: vec![] }
+    let parsed = parse_file(rc, home);
+    let (config, errors) = Config::from_parsed(&parsed);
+    Loaded { config, errors: errors.iter().map(ToString::to_string).collect(), files: parsed.files }
 }
 
 #[derive(Clone, Debug, PartialEq)]
