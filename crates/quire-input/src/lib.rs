@@ -328,6 +328,14 @@ fn parse_group(g: &str) -> Option<KeyPress> {
     Some(KeyPress { key, mods })
 }
 
+/// An AppKit key-down as a key press: `key_code` is `NSEvent.keyCode`, `chars` its
+/// `characters` and `chars_ignoring` its `charactersIgnoringModifiers`. None for keys Quire
+/// has no name for (bare modifiers, dead keys).
+pub fn from_mac(key_code: u16, chars: &str, chars_ignoring: &str, mods: Mods) -> Option<KeyPress> {
+    let _ = (key_code, chars, chars_ignoring, mods);
+    None
+}
+
 #[cfg(test)]
 mod tests;
 

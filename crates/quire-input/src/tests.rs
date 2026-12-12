@@ -222,3 +222,59 @@ fn list_shows_every_binding_with_its_keys() {
         ]
     );
 }
+
+mod mac {
+    use super::super::*;
+
+    const NONE: Mods = Mods { ctrl: false, alt: false, shift: false, cmd: false };
+    const SHIFT: Mods = Mods { shift: true, ..NONE };
+    const CTRL: Mods = Mods { ctrl: true, ..NONE };
+    const ALT: Mods = Mods { alt: true, ..NONE };
+
+    fn k(s: &str) -> KeyPress {
+        parse_keys(s).unwrap()[0]
+    }
+
+    #[test]
+    fn printable_keys_use_the_typed_character_with_shift_folded_in() {
+        assert_eq!(from_mac(38, "j", "j", NONE), Some(k("j")));
+        assert_eq!(from_mac(5, "G", "G", SHIFT), Some(k("G")));
+        assert_eq!(from_mac(24, "+", "+", SHIFT), Some(k("+")));
+        assert_eq!(from_mac(41, ":", ":", SHIFT), Some(k(":")));
+    }
+
+    #[test]
+    fn ctrl_and_cmd_keys_use_the_unmodified_character() {
+        assert_eq!(from_mac(2, "\u{4}", "d", CTRL), Some(k("<C-d>")));
+        assert_eq!(from_mac(15, "r", "r", Mods { cmd: true, ..NONE }), Some(k("<D-r>")));
+        assert_eq!(from_mac(2, "\u{4}", "D", Mods { ctrl: true, shift: true, ..NONE }), Some(k("<C-d>")));
+    }
+
+    #[test]
+    fn option_keys_use_the_unmodified_character() {
+        assert_eq!(from_mac(7, "≈", "x", ALT), Some(k("<A-x>")));
+    }
+
+    #[test]
+    fn named_keys_come_from_the_key_code_and_keep_shift() {
+        assert_eq!(from_mac(53, "\u{1b}", "\u{1b}", NONE), Some(k("<Esc>")));
+        assert_eq!(from_mac(36, "\r", "\r", NONE), Some(k("<CR>")));
+        assert_eq!(from_mac(76, "\u{3}", "\u{3}", NONE), Some(k("<CR>")));
+        assert_eq!(from_mac(48, "\t", "\t", NONE), Some(k("<Tab>")));
+        assert_eq!(from_mac(48, "\u{19}", "\u{19}", SHIFT), Some(k("<S-Tab>")));
+        assert_eq!(from_mac(51, "\u{7f}", "\u{7f}", NONE), Some(k("<BS>")));
+        assert_eq!(from_mac(49, " ", " ", NONE), Some(k("<Space>")));
+        assert_eq!(from_mac(49, " ", " ", SHIFT), Some(k("<S-Space>")));
+        assert_eq!(from_mac(125, "\u{f701}", "\u{f701}", NONE), Some(k("<Down>")));
+        assert_eq!(from_mac(121, "\u{f72d}", "\u{f72d}", NONE), Some(k("<PageDown>")));
+        assert_eq!(from_mac(103, "\u{f70e}", "\u{f70e}", NONE), Some(k("<F11>")));
+        assert_eq!(from_mac(96, "\u{f708}", "\u{f708}", NONE), Some(k("<F5>")));
+        assert_eq!(from_mac(115, "\u{f729}", "\u{f729}", NONE), Some(k("<Home>")));
+    }
+
+    #[test]
+    fn dead_keys_and_bare_modifiers_give_nothing() {
+        assert_eq!(from_mac(56, "", "", SHIFT), None);
+        assert_eq!(from_mac(0x40, "\u{f710}", "\u{f710}", NONE), None, "unknown function-key glyph");
+    }
+}
