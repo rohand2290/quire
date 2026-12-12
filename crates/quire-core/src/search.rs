@@ -53,16 +53,23 @@ impl App {
     }
 
     /// `n` (`forward`) and `N`: the next match in the search's direction, or against it.
-    pub(crate) fn step_search(&mut self, forward: bool, count: u32) -> Result<(), String> {
-        let Some(i) = self.focused_index() else { return Ok(()) };
+    pub(crate) fn step_search(&mut self, forward: bool, count: u32) -> Result<Vec<Effect>, String> {
+        let Some(i) = self.focused_index() else { return Ok(vec![]) };
         let Some(s) = self.search.as_ref().filter(|s| !s.hits.is_empty()) else {
             return Err("no search: type /pattern first".into());
         };
         let n = s.hits.len() as i64;
         let step = if forward != s.backward { 1 } else { -1 } * count.max(1) as i64;
-        let next = (s.current.unwrap_or(0) as i64 + step).rem_euclid(n) as usize;
+        let raw = s.current.unwrap_or(0) as i64 + step;
+        let next = raw.rem_euclid(n) as usize;
         self.go_hit(i, next);
-        Ok(())
+        let mut fx = vec![];
+        if raw >= n {
+            self.notify_level("search hit bottom, continuing at top".into(), crate::Level::Warning, &mut fx);
+        } else if raw < 0 {
+            self.notify_level("search hit top, continuing at bottom".into(), crate::Level::Warning, &mut fx);
+        }
+        Ok(fx)
     }
 
     /// Match `h`'s rect in document space (logical px), `[x, y, w, h]`.

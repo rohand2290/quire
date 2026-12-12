@@ -375,7 +375,13 @@ impl CanvasView {
                 other => later.push(other),
             }
         }
+        let title = st.app.window_title();
         drop(st);
+        if let Some(w) = self.window()
+            && w.title().to_string() != title
+        {
+            w.setTitle(&objc2_foundation::NSString::from_str(&title));
+        }
         self.pause(false);
         for e in later {
             match e {

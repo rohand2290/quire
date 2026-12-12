@@ -85,9 +85,9 @@ pub fn left(app: &App) -> String {
     texts(app).into_iter().find(|(_, a)| *a == Align::Left).map(|(t, _)| t).unwrap_or_default()
 }
 
-/// The 1-based page number the statusbar shows.
+/// The 1-based page number the statusbar shows (even under a notification).
 pub fn shown_page(app: &App) -> usize {
-    let r = right(app);
+    let r = app.statusbar_text().1;
     let start = r.rfind('[').expect("page in statusbar") + 1;
     let inner = &r[start..];
     let inner = inner.rsplit('(').next().unwrap();

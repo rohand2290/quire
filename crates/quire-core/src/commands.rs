@@ -273,8 +273,7 @@ fn cmd_search(app: &mut App, args: &[String], count: Option<u32>) -> Out {
         Some("backward") => false,
         other => return Err(format!("search: bad argument {other:?}")),
     };
-    app.step_search(forward, count.unwrap_or(1))?;
-    Ok(vec![])
+    app.step_search(forward, count.unwrap_or(1))
 }
 
 fn cmd_follow(app: &mut App, _args: &[String], _count: Option<u32>) -> Out {

@@ -66,7 +66,7 @@ pub type CompletionRow = (String, String);
 #[derive(Clone, Debug)]
 struct Notification {
     text: String,
-    error: bool,
+    level: crate::Level,
     until: Option<Instant>,
 }
 
@@ -181,7 +181,7 @@ impl App {
 
     /// The message in the inputbar line and whether it is an error.
     pub fn notification(&self) -> Option<(&str, bool)> {
-        self.notification.as_ref().map(|n| (n.text.as_str(), n.error))
+        self.notification.as_ref().map(|n| (n.text.as_str(), n.level == crate::Level::Error))
     }
 
     /// Completion rows (text, description) and the selected row, while the list is open.
@@ -198,12 +198,26 @@ impl App {
     }
 
     pub fn notification_level(&self) -> Option<crate::Level> {
-        None
+        self.notification.as_ref().map(|n| n.level)
     }
 
     /// The window title: the path (with `~`), or the file name with `window-title-basename`.
     pub fn window_title(&self) -> String {
-        String::new()
+        let Some(path) = self.focused_index().and_then(|i| self.doc(self.views[i].doc)).map(|d| d.path.clone()) else {
+            return "Quire".into();
+        };
+        if self.config.bool("window-title-basename") {
+            return path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        }
+        self.tilde(&path)
+    }
+
+    /// `path` with the home directory shown as `~`.
+    pub(crate) fn tilde(&self, path: &std::path::Path) -> String {
+        match self.home.as_deref().and_then(|h| path.strip_prefix(h).ok()) {
+            Some(rest) => format!("~/{}", rest.display()),
+            None => path.display().to_string(),
+        }
     }
 
     /// Marks set in the focused document, by letter.
@@ -422,7 +436,12 @@ impl App {
 
     /// Show a message in the inputbar line for a moment.
     pub(crate) fn notify(&mut self, text: String, error: bool, fx: &mut Vec<Effect>) {
-        self.notification = Some(Notification { text, error, until: self.now.map(|t| t + NOTIFICATION_TIME) });
+        let level = if error { crate::Level::Error } else { crate::Level::Info };
+        self.notify_level(text, level, fx);
+    }
+
+    pub(crate) fn notify_level(&mut self, text: String, level: crate::Level, fx: &mut Vec<Effect>) {
+        self.notification = Some(Notification { text, level, until: self.now.map(|t| t + NOTIFICATION_TIME) });
         fx.push(Effect::WakeAfter(NOTIFICATION_TIME));
     }
 
@@ -528,10 +547,10 @@ impl App {
             return out;
         }
         if let Some(n) = &self.notification {
-            let (bg, fg) = if n.error {
-                (c("notification-error-bg"), c("notification-error-fg"))
-            } else {
-                (c("notification-bg"), c("notification-fg"))
+            let (bg, fg) = match n.level {
+                crate::Level::Error => (c("notification-error-bg"), c("notification-error-fg")),
+                crate::Level::Warning => (c("notification-warning-bg"), c("notification-warning-fg")),
+                crate::Level::Info => (c("notification-bg"), c("notification-fg")),
             };
             return quire_ui::bar(w, y, lh, &quire_ui::Line { left: &n.text, right: "", bg, fg });
         }
@@ -560,10 +579,7 @@ impl App {
         let Some(i) = self.focused_index() else { return (String::new(), right) };
         let v = &self.views[i];
         let Some(doc) = self.doc(v.doc) else { return (String::new(), right) };
-        let path = match self.home.as_deref().and_then(|h| doc.path.strip_prefix(h).ok()) {
-            Some(rest) => format!("~/{}", rest.display()),
-            None => doc.path.display().to_string(),
-        };
+        let path = self.tilde(&doc.path);
         let page = self.current_page(i);
         let n = page + 1;
         let total = doc.pages.len();
