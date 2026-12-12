@@ -56,6 +56,7 @@ map /           focus_inputbar "/"
 map ?           focus_inputbar "?"
 map f           follow
 map <Tab>       toggle_index
+map gr          toggle_ruler
 map <C-w>v      split
 map <C-w>w      focus_next
 map <C-w>o      only

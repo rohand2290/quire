@@ -12,6 +12,7 @@ mod nav;
 mod panes;
 mod persist;
 mod picker;
+mod ruler;
 mod search;
 pub mod tiles;
 

@@ -60,6 +60,8 @@ impl App {
         self.search = None;
         self.hints = None;
         self.outlines.remove(&old);
+        self.lines.retain(|(d, _), _| *d != old);
+        self.ruler = None;
         for (i, p) in kept {
             self.views[i].doc = new;
             self.views[i].text_span = None;

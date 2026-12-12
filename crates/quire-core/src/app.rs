@@ -110,6 +110,9 @@ pub struct App {
     pub(crate) outline_wanted: bool,
     /// The views on screen left to right when split; empty means just the focused one.
     pub(crate) panes: Vec<usize>,
+    pub(crate) ruler: Option<crate::ruler::Ruler>,
+    /// Text lines per (document, page), read on demand for the ruler.
+    pub(crate) lines: std::collections::HashMap<(DocId, crate::PageIndex), Vec<RectF>>,
 }
 
 /// A spot on a page, as fractions of the page's width and height, used to keep the reader's
@@ -161,6 +164,8 @@ impl App {
             outlines: Default::default(),
             outline_wanted: false,
             panes: Vec::new(),
+            ruler: None,
+            lines: Default::default(),
         }
     }
 
@@ -324,7 +329,7 @@ impl App {
             Event::Outline { doc, items } => self.outline_arrived(doc, items, &mut fx),
             Event::RestoreState(s) => self.restore_state(s, &mut fx),
             Event::SplitOpened(doc) => self.split_opened(doc),
-            Event::Lines { .. } => {}
+            Event::Lines { doc, page, lines } => self.lines_arrived(doc, page, lines, &mut fx),
             Event::Bookmarks(list) => self.bookmarks_arrived(list, &mut fx),
             Event::Files { recent, folder } => self.files_arrived(recent, folder, &mut fx),
             Event::TextBounds { doc, bounds } => {
@@ -394,6 +399,15 @@ impl App {
         self.pending_deadline = None;
         match looked {
             Lookup::Fire { binding, count } => {
+                // With the ruler on, the line-scrolling keys step through lines instead.
+                if self.ruler.is_some() && binding.command == "scroll" {
+                    let n = count.unwrap_or(1).min(10_000) as i64;
+                    match binding.args.first().map(String::as_str) {
+                        Some("down") => return fx.extend(self.ruler_step(n)),
+                        Some("up") => return fx.extend(self.ruler_step(-n)),
+                        _ => {}
+                    }
+                }
                 if let Err(e) = self.run(&binding.command, &binding.args, count, fx) {
                     self.notify_error(e, fx);
                 }
@@ -530,7 +544,8 @@ impl App {
     }
 
     fn ui(&self) -> Vec<quire_ui::Item> {
-        let mut out = self.divider_items();
+        let mut out = self.ruler_items();
+        out.extend(self.divider_items());
         out.extend(self.search_items());
         out.extend(self.hint_items());
         out.extend(self.bars());

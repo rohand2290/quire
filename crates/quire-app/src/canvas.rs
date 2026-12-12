@@ -441,7 +441,11 @@ impl CanvasView {
                     self.ivars().state.borrow_mut().split_docs.retain(|d| *d != id);
                     shell::with(|s| s.close_doc(id));
                 }
-                Effect::RequestTiles(_) | Effect::Redraw | Effect::FindLines { .. } => {}
+                Effect::FindLines { doc, page } => {
+                    let lines = self.with_pdf(|pdf| pdf.lines(page)).unwrap_or_default();
+                    self.send(Event::Lines { doc, page, lines });
+                }
+                Effect::RequestTiles(_) | Effect::Redraw => {}
             }
         }
     }

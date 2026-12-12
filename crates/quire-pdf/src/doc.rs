@@ -155,8 +155,20 @@ impl PdfDoc {
 
     /// The page's text lines in reading order, in displayed coordinates.
     pub fn lines(&self, i: PageIndex) -> Vec<RectF> {
-        let _ = i;
-        vec![]
+        let Ok(page) = self.page(i) else { return vec![] };
+        // SAFETY: plain getters on a live page; the range covers exactly its characters.
+        let n = unsafe { page.numberOfCharacters() };
+        if n == 0 {
+            return vec![];
+        }
+        let Some(all) = (unsafe { page.selectionForRange(objc2_foundation::NSRange::new(0, n)) }) else {
+            return vec![];
+        };
+        unsafe { all.selectionsByLine() }
+            .iter()
+            .map(|line| Self::to_display(&page, unsafe { line.boundsForPage(&page) }))
+            .filter(|r| r.w > 0.5 && r.h > 0.5)
+            .collect()
     }
 
     /// Every match of `query` in document order, as (page, displayed rect). Smart case: a
