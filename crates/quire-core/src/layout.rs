@@ -48,8 +48,42 @@ impl DocLayout {
     /// Pages in rows per `layout`: within a row, side by side `padding` apart, top-aligned
     /// and centered as a group on the widest row.
     pub fn with(pages: &[PageInfo], zoom: f64, padding: f64, layout: crate::Layout) -> Self {
-        let _ = layout;
-        Self::new(pages, zoom, padding)
+        let groups = row_groups(pages.len(), layout);
+        let size = |i: usize| (pages[i].width as f64 * zoom, pages[i].height as f64 * zoom);
+        let row_w = |g: &[usize]| g.iter().map(|&i| size(i).0).sum::<f64>() + padding * (g.len().max(1) - 1) as f64;
+        let width = groups.iter().map(|g| row_w(g)).fold(0.0, f64::max);
+        let mut out = Vec::with_capacity(pages.len());
+        let mut rows = Vec::with_capacity(groups.len());
+        let mut y = 0.0;
+        for (r, g) in groups.iter().enumerate() {
+            if r > 0 {
+                y += padding;
+            }
+            rows.push(g[0]);
+            let mut x = (width - row_w(g)) / 2.0;
+            let mut tallest: f64 = 0.0;
+            for &i in g {
+                let (w, h) = size(i);
+                out.push([x, y, w, h]);
+                x += w + padding;
+                tallest = tallest.max(h);
+            }
+            y += tallest;
+        }
+        Self { pages: out, width, height: y, rows }
+    }
+
+    /// Pages per row for `layout`, as (width, height) in points summed and maxed per row,
+    /// plus the number of gaps in the row: what the fit modes size to.
+    pub fn row_sizes(pages: &[PageInfo], layout: crate::Layout) -> Vec<(f64, f64, usize)> {
+        row_groups(pages.len(), layout)
+            .iter()
+            .map(|g| {
+                let w = g.iter().map(|&i| pages[i].width as f64).sum();
+                let h = g.iter().map(|&i| pages[i].height as f64).fold(0.0, f64::max);
+                (w, h, g.len() - 1)
+            })
+            .collect()
     }
 
     /// The row holding `page`.
@@ -62,7 +96,25 @@ impl DocLayout {
     pub fn page_at_y(&self, y: f64) -> usize {
         // Pages are sorted by top; the answer is the last page whose top is <= y.
         let n = self.pages.partition_point(|p| p[1] <= y);
-        n.saturating_sub(1).min(self.pages.len().saturating_sub(1))
+        let mut i = n.saturating_sub(1).min(self.pages.len().saturating_sub(1));
+        // Pages in a row share a top: answer with the row's first page.
+        while i > 0 && self.pages[i - 1][1] == self.pages[i][1] {
+            i -= 1;
+        }
+        i
+    }
+}
+
+/// Page indices grouped into rows.
+fn row_groups(n: usize, layout: crate::Layout) -> Vec<Vec<usize>> {
+    match layout {
+        crate::Layout::Single => (0..n).map(|i| vec![i]).collect(),
+        crate::Layout::Dual { first_alone } => {
+            let start = usize::from(first_alone && n > 0);
+            let mut groups: Vec<Vec<usize>> = if start == 1 { vec![vec![0]] } else { vec![] };
+            groups.extend((start..n).collect::<Vec<_>>().chunks(2).map(<[usize]>::to_vec));
+            groups
+        }
     }
 }
 

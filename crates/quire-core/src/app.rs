@@ -358,6 +358,12 @@ impl App {
     pub(crate) fn set_config(&mut self, config: Config) {
         self.config = config;
         self.settings = Settings::from_config(&self.config);
+        let first_alone = self.config.bool("first-page-alone");
+        for v in &mut self.views {
+            if let crate::Layout::Dual { .. } = v.layout {
+                v.layout = crate::Layout::Dual { first_alone };
+            }
+        }
         self.relayout();
     }
 
@@ -462,25 +468,42 @@ impl App {
     pub(crate) fn layout(&self, i: usize) -> DocLayout {
         let v = &self.views[i];
         let pages = self.doc(v.doc).map(|d| d.pages.as_slice()).unwrap_or(&[]);
-        DocLayout::new(pages, v.zoom as f64, self.settings.page_padding)
+        DocLayout::with(pages, v.zoom as f64, self.settings.page_padding, v.layout)
     }
 
-    /// Zoom for the view's fit mode, or its current zoom when it has none.
+    /// Zoom for the view's fit mode, or its current zoom when it has none. Fits the widest
+    /// (and for fit page, the tallest) row, gaps included.
     fn refit(&mut self, i: usize) {
         let v = &self.views[i];
         let Some(doc) = self.doc(v.doc) else { return };
-        let max_w = doc.pages.iter().map(|p| p.width).fold(0.0, f32::max);
-        let max_h = doc.pages.iter().map(|p| p.height).fold(0.0, f32::max);
-        if max_w <= 0.0 || max_h <= 0.0 {
+        let (vw, vh) = (v.viewport.0 as f64, v.viewport.1 as f64);
+        let pad = self.settings.page_padding;
+        let rows = DocLayout::row_sizes(&doc.pages, v.layout);
+        let fit_w = rows
+            .iter()
+            .filter(|r| r.0 > 0.0)
+            .map(|&(w, _, gaps)| (vw - pad * gaps as f64).max(1.0) / w)
+            .fold(f64::INFINITY, f64::min);
+        let fit_h = rows.iter().filter(|r| r.1 > 0.0).map(|&(_, h, _)| vh / h).fold(f64::INFINITY, f64::min);
+        if !fit_w.is_finite() || !fit_h.is_finite() {
             return;
         }
-        let (vw, vh) = v.viewport;
         let zoom = match v.fit {
             Fit::None => return,
-            Fit::Width => vw / max_w,
-            Fit::Page => (vw / max_w).min(vh / max_h),
+            Fit::Width => fit_w,
+            Fit::Page => fit_w.min(fit_h),
         };
-        self.views[i].zoom = zoom.clamp(MIN_ZOOM, MAX_ZOOM);
+        self.views[i].zoom = (zoom as f32).clamp(MIN_ZOOM, MAX_ZOOM);
+    }
+
+    /// Switch the view's page arrangement, keeping the page at the top in view.
+    pub(crate) fn set_layout(&mut self, i: usize, layout: crate::Layout) {
+        let page = self.current_page(i);
+        self.views[i].layout = layout;
+        self.refit(i);
+        let y = self.layout(i).pages.get(page).map_or(0.0, |p| p[1]);
+        self.views[i].scroll.1 = y;
+        self.clamp(i);
     }
 
     pub(crate) fn clamp(&mut self, i: usize) {

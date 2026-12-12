@@ -24,6 +24,7 @@ pub static COMMANDS: &[(&str, CommandFn, &str)] = &[
     ("set", cmd_set, "set <option> <value>"),
     ("source", cmd_source, "read the rc file again"),
     ("theme", cmd_theme, "theme <name>: apply a theme for this session"),
+    ("toggle_page_mode", cmd_toggle_page_mode, "toggle two-page layout"),
     ("toggle_statusbar", cmd_toggle_statusbar, "show or hide the statusbar"),
     ("unmap", cmd_unmap, "unmap [mode] <keys>"),
     ("zoom", cmd_zoom, "zoom <in|out|reset|PCT>"),
@@ -73,18 +74,23 @@ fn cmd_navigate(app: &mut App, args: &[String], count: Option<u32>) -> Out {
     let a = arg(args);
     let Some(i) = app.focused_index() else { return Ok(vec![]) };
     let n = count.unwrap_or(1) as usize;
+    let l = app.layout(i);
     let cur = app.current_page(i);
+    let row = l.row_of(cur);
+    let last = l.rows.len().saturating_sub(1);
     let target = match a {
-        Some("next") => cur + n,
+        Some("next") => (row + n).min(last),
         Some("previous") => {
-            // From inside a page, the first step goes to that page's own top.
-            let top = app.layout(i).pages.get(cur).map(|p| p[1]).unwrap_or(0.0);
+            // From inside a row, the first step goes to that row's own top.
+            let top = l.pages.get(cur).map(|p| p[1]).unwrap_or(0.0);
             let inside = app.views[i].scroll.1 > top + 0.5;
-            cur.saturating_sub(if inside { n - 1 } else { n })
+            row.saturating_sub(if inside { n - 1 } else { n })
         }
         other => return Err(format!("navigate: bad argument {other:?}")),
     };
-    to_page(app, i, target);
+    if let Some(&page) = l.rows.get(target) {
+        to_page(app, i, page);
+    }
     Ok(vec![])
 }
 
@@ -147,6 +153,16 @@ fn cmd_adjust(app: &mut App, args: &[String], _count: Option<u32>) -> Out {
     if let Some(i) = app.focused_index() {
         app.set_fit(i, fit);
     }
+    Ok(vec![])
+}
+
+fn cmd_toggle_page_mode(app: &mut App, _args: &[String], _count: Option<u32>) -> Out {
+    let Some(i) = app.focused_index() else { return Ok(vec![]) };
+    let layout = match app.views[i].layout {
+        crate::Layout::Single => crate::Layout::Dual { first_alone: app.config.bool("first-page-alone") },
+        crate::Layout::Dual { .. } => crate::Layout::Single,
+    };
+    app.set_layout(i, layout);
     Ok(vec![])
 }
 
