@@ -236,6 +236,7 @@ fn defaults_have_every_option_and_the_built_in_bindings() {
     assert_eq!(c.int("scroll-step"), 40);
     assert_eq!(c.str("adjust-open"), "width");
     assert!(c.bool("statusbar-visible"));
+    assert_eq!(c.get("window-titlebar-visible"), Some(&Value::Bool(false)), "no title bar by default");
     assert_eq!(c.binding(Mode::Normal, "j"), Some(&Binding::new("scroll", &["down"])));
     assert_eq!(c.binding(Mode::Normal, "gg"), Some(&Binding::new("goto", &["top"])));
     assert_eq!(c.binding(Mode::Normal, ":"), Some(&Binding::new("focus_inputbar", &[":"])));

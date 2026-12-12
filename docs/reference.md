@@ -112,6 +112,7 @@ Set with `set <option> <value>` in the rc or at `:`. Colors are `#rrggbb`, `#rrg
 | `use-page-labels` | bool | `true` | Use the PDF's page labels |
 | `window-title-basename` | bool | `false` | Window title shows the file name only, not the path |
 | `window-buttons-visible` | bool | `true` | Show the close, minimize and zoom buttons |
+| `window-titlebar-visible` | bool | `false` | Show the title bar with the file's path; when off, the page fills the window and the buttons float over it |
 | `default-bg` | color | `#1d2021` | Canvas color |
 | `default-fg` | color | `#ebdbb2` | Canvas text color (not used yet) |
 | `statusbar-bg` | color | `#282828` | Statusbar background |

@@ -11,13 +11,25 @@ pub fn titlebar(bg: [f32; 4]) -> ([f64; 3], bool) {
     (rgb, lum < 0.18)
 }
 
-/// Paint `window`'s title bar `bg` (sRGB), pick the matching look, and show or hide the
-/// close, minimize and zoom buttons.
-pub fn apply(window: &objc2_app_kit::NSWindow, bg: [f32; 4], buttons: bool) {
+/// Paint `window`'s title bar `bg` (sRGB), pick the matching look, show or hide the
+/// close, minimize and zoom buttons, and show the title bar or let the canvas fill it.
+pub fn apply(window: &objc2_app_kit::NSWindow, bg: [f32; 4], buttons: bool, titlebar_visible: bool) {
     use objc2_app_kit::{
         NSAppearance, NSAppearanceCustomization, NSAppearanceNameAqua, NSAppearanceNameDarkAqua, NSColor,
-        NSWindowButton,
+        NSWindowButton, NSWindowStyleMask, NSWindowTitleVisibility,
     };
+    // Without a title bar the canvas runs under it: the title and file icon go, and the
+    // strip stays draggable to move the window.
+    let mut style = window.styleMask();
+    style.set(NSWindowStyleMask::FullSizeContentView, !titlebar_visible);
+    if style != window.styleMask() {
+        window.setStyleMask(style);
+    }
+    window.setTitleVisibility(if titlebar_visible {
+        NSWindowTitleVisibility::Visible
+    } else {
+        NSWindowTitleVisibility::Hidden
+    });
     // Hidden buttons leave their shortcuts (Cmd-W, Cmd-M) and the Window menu working.
     for kind in [NSWindowButton::CloseButton, NSWindowButton::MiniaturizeButton, NSWindowButton::ZoomButton] {
         if let Some(b) = window.standardWindowButton(kind) {

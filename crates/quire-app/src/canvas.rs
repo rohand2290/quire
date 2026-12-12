@@ -90,7 +90,7 @@ pub struct CanvasState {
     /// or renamed file.
     hash: Option<String>,
     /// The canvas color the title bar was last painted with.
-    chrome: Option<([f32; 4], bool)>,
+    chrome: Option<([f32; 4], bool, bool)>,
 }
 
 pub struct CanvasIvars {
@@ -430,7 +430,8 @@ impl CanvasView {
         let title = st.app.window_title();
         let bg = st.app.config.color("default-bg");
         let buttons = st.app.config.bool("window-buttons-visible");
-        let chrome_changed = st.chrome != Some((bg, buttons));
+        let titlebar = st.app.config.bool("window-titlebar-visible");
+        let chrome_changed = st.chrome != Some((bg, buttons, titlebar));
         drop(st);
         if let Some(w) = self.window() {
             if w.title().to_string() != title {
@@ -438,8 +439,8 @@ impl CanvasView {
             }
             // The title bar follows the theme's canvas color.
             if chrome_changed {
-                crate::chrome::apply(&w, bg, buttons);
-                self.ivars().state.borrow_mut().chrome = Some((bg, buttons));
+                crate::chrome::apply(&w, bg, buttons, titlebar);
+                self.ivars().state.borrow_mut().chrome = Some((bg, buttons, titlebar));
             }
         }
         self.pause(false);

@@ -22,6 +22,22 @@ pub fn paths_from_args(args: impl IntoIterator<Item = String>) -> Vec<PathBuf> {
     out
 }
 
+/// The files to open at launch. Files on the command line win; with none, and no window
+/// already open (Finder, Open With and the Dock deliver their files before launch finishes),
+/// the newest file in `recent` that still `exists` is reopened, so a bare `quire` or a
+/// launcher such as Raycast picks up where you left off.
+pub fn launch_files(
+    from_args: Vec<PathBuf>,
+    window_open: bool,
+    recent: &[PathBuf],
+    exists: impl Fn(&std::path::Path) -> bool,
+) -> Vec<PathBuf> {
+    if !from_args.is_empty() || window_open {
+        return from_args;
+    }
+    recent.iter().find(|p| exists(p)).cloned().into_iter().collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -44,6 +60,35 @@ mod tests {
             paths_from_args(args(&["-psn_0_12345", "-NSDocumentRevisionsDebugMode", "YES", "paper.pdf"])),
             vec![PathBuf::from("paper.pdf")]
         );
+    }
+
+    fn recent() -> Vec<PathBuf> {
+        vec!["/gone.pdf".into(), "/p/hw1.pdf".into(), "/p/older.pdf".into()]
+    }
+
+    fn exists(p: &std::path::Path) -> bool {
+        p != std::path::Path::new("/gone.pdf")
+    }
+
+    #[test]
+    fn a_bare_launch_reopens_the_newest_recent_file_that_still_exists() {
+        assert_eq!(launch_files(vec![], false, &recent(), exists), vec![PathBuf::from("/p/hw1.pdf")]);
+    }
+
+    #[test]
+    fn files_on_the_command_line_win_over_the_recent_list() {
+        assert_eq!(launch_files(vec!["a.pdf".into()], false, &recent(), exists), vec![PathBuf::from("a.pdf")]);
+    }
+
+    #[test]
+    fn nothing_is_reopened_when_finder_already_opened_a_window() {
+        assert!(launch_files(vec![], true, &recent(), exists).is_empty());
+    }
+
+    #[test]
+    fn nothing_is_reopened_when_no_recent_file_exists() {
+        assert!(launch_files(vec![], false, &[], exists).is_empty());
+        assert!(launch_files(vec![], false, &["/gone.pdf".into()], exists).is_empty());
     }
 
     #[test]

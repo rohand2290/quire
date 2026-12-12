@@ -83,8 +83,15 @@ mod app {
                 let mtm = self.mtm();
                 log::debug!("launched at {:.0} ms", crate::since_start_ms());
                 crate::menu::install_main_menu(mtm);
-                // Files passed on the command line: `quire paper.pdf`.
-                for path in crate::args::paths_from_args(std::env::args().skip(1)) {
+                // Files passed on the command line (`quire paper.pdf`); with none, the last file read.
+                let from_args = crate::args::paths_from_args(std::env::args().skip(1));
+                let window_open = !self.ivars().windows.borrow().is_empty();
+                let recent = if from_args.is_empty() && !window_open {
+                    crate::store::with(|s| s.recent(20)).unwrap_or_default()
+                } else {
+                    vec![]
+                };
+                for path in crate::args::launch_files(from_args, window_open, &recent, |p| p.is_file()) {
                     self.open_path(path);
                 }
                 NSApplication::sharedApplication(mtm).activate();
