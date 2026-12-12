@@ -40,8 +40,13 @@ pub fn compose<T>(frame: &Frame, cache: &TileCache<T>) -> Composition {
     let rot = frame.rotation;
     let mut out = Composition { rotation: rot, ..Default::default() };
     for p in &frame.pages {
+        let rot = p.rotation;
         let rect = RectF { x: p.rect.x * s, y: p.rect.y * s, w: p.rect.w * s, h: p.rect.h * s };
-        out.pages.push(rect);
+        let clip = RectF { x: p.clip.x * s, y: p.clip.y * s, w: p.clip.w * s, h: p.clip.h * s };
+        // The page background stays inside its pane horizontally (panes are full height).
+        let bx0 = rect.x.max(clip.x);
+        let bx1 = (rect.x + rect.w).min(clip.x + clip.w);
+        out.pages.push(RectF { x: bx0, w: (bx1 - bx0).max(0.0), ..rect });
         // Tiles are placed on the upright page, then the page is turned into `rect`.
         let upright = if turned(rot) { (rect.h, rect.w) } else { (rect.w, rect.h) };
         let mut covered = false;
@@ -51,6 +56,7 @@ pub fn compose<T>(frame: &Frame, cache: &TileCache<T>) -> Composition {
             let d = RectF { x: d.x + rect.x, y: d.y + rect.y, ..d };
             if on_screen(&d) {
                 out.tiles.push((k, d));
+                out.placed.push(Placed { key: k, dest: d, rotation: rot, clip });
                 covered = true;
             }
         };
@@ -177,6 +183,7 @@ mod tests {
         // Turned 90 degrees: the Letter page is drawn 792 wide and 612 tall.
         let mut p = page(0, 0.0);
         p.rect = RectF { x: 0.0, y: 0.0, w: 792.0, h: 612.0 };
+        p.rotation = 90;
         let f = Frame { rotation: 90, ..frame(vec![p]) };
         let c = compose(&f, &cache);
         assert_eq!(c.rotation, 90);

@@ -75,7 +75,7 @@ pub struct App {
     pub config: Config,
     pub docs: Vec<Document>,
     pub views: Vec<View>,
-    focused: usize,
+    pub(crate) focused: usize,
     /// The whole window, logical px. Pages get this minus the statusbar line.
     window: (f32, f32),
     scale: f32,
@@ -108,12 +108,14 @@ pub struct App {
     pub(crate) outlines: std::collections::HashMap<DocId, Vec<crate::OutlineItem>>,
     /// Tab was pressed before the outline arrived.
     pub(crate) outline_wanted: bool,
+    /// The views on screen left to right when split; empty means just the focused one.
+    pub(crate) panes: Vec<usize>,
 }
 
 /// A spot on a page, as fractions of the page's width and height, used to keep the reader's
 /// place across zoom and resize.
 #[derive(Clone, Copy, Debug)]
-struct Anchor {
+pub(crate) struct Anchor {
     page: usize,
     fx: f64,
     fy: f64,
@@ -158,6 +160,7 @@ impl App {
             picker: None,
             outlines: Default::default(),
             outline_wanted: false,
+            panes: Vec::new(),
         }
     }
 
@@ -245,7 +248,7 @@ impl App {
     }
 
     /// The part of the window pages are drawn in.
-    fn page_area(&self) -> (f32, f32) {
+    pub(crate) fn page_area(&self) -> (f32, f32) {
         let bar = if self.statusbar_visible() { self.line_height() } else { 0.0 };
         (self.window.0, (self.window.1 - bar).max(0.0))
     }
@@ -275,6 +278,7 @@ impl App {
                 self.docs.push(doc);
                 self.views.push(view);
                 self.focused = self.views.len() - 1;
+                self.panes.clear();
                 let i = self.focused;
                 self.refit(i);
                 self.clamp(i);
@@ -298,7 +302,8 @@ impl App {
                 };
                 self.views[i].pinching = true;
                 let zoom = self.views[i].zoom * factor as f32;
-                self.zoom_about(i, zoom, (at.0 as f64, at.1 as f64));
+                let (ox, oy) = self.pane_origin(i);
+                self.zoom_about(i, zoom, ((at.0 - ox) as f64, (at.1 - oy) as f64));
             }
             Event::MagnifyEnded => {
                 let Some(i) = self.focused_index() else { return vec![] };
@@ -318,7 +323,7 @@ impl App {
             Event::Links { doc, links } => self.links_arrived(doc, links, &mut fx),
             Event::Outline { doc, items } => self.outline_arrived(doc, items, &mut fx),
             Event::RestoreState(s) => self.restore_state(s, &mut fx),
-            Event::SplitOpened(_) => {}
+            Event::SplitOpened(doc) => self.split_opened(doc),
             Event::Bookmarks(list) => self.bookmarks_arrived(list, &mut fx),
             Event::Files { recent, folder } => self.files_arrived(recent, folder, &mut fx),
             Event::TextBounds { doc, bounds } => {
@@ -351,7 +356,12 @@ impl App {
             }
         }
         if let Some(i) = self.focused_index() {
-            fx.push(Effect::RequestTiles(self.plan(i).0));
+            let mut wanted = self.plan(i).0;
+            let mut seen: HashSet<TileKey> = wanted.iter().copied().collect();
+            for j in self.pane_views().into_iter().filter(|&j| j != i) {
+                wanted.extend(self.plan(j).0.into_iter().filter(|k| seen.insert(*k)));
+            }
+            fx.push(Effect::RequestTiles(wanted));
         }
         fx.push(Effect::Redraw);
         fx
@@ -486,28 +496,41 @@ impl App {
 
     /// The page area changed (window, statusbar, padding): refit every view, keeping its place.
     pub(crate) fn relayout(&mut self) {
-        let area = self.page_area();
         let scale = self.scale;
+        let panes = self.pane_views();
         for i in 0..self.views.len() {
+            let k = panes.iter().position(|&v| v == i).unwrap_or(0);
+            let r = self.pane_rect(k, panes.len());
             let old_w = self.views[i].viewport.0;
             let anchor = self.anchor_at(i, (old_w / 2.0) as f64, 0.0);
             let v = &mut self.views[i];
-            v.viewport = area;
+            v.viewport = (r.w, r.h);
             v.scale = scale;
             self.refit(i);
-            self.restore(i, anchor, (area.0 / 2.0) as f64, 0.0);
+            self.restore(i, anchor, (r.w / 2.0) as f64, 0.0);
             self.align_text(i);
         }
     }
 
     pub fn frame(&self) -> Frame {
-        let pages = self.focused_index().map(|i| self.plan(i).1).unwrap_or_default();
+        let panes = self.pane_views();
+        let mut pages = Vec::new();
+        for (k, &i) in panes.iter().enumerate() {
+            let pane = self.pane_rect(k, panes.len());
+            for mut q in self.plan(i).1 {
+                q.rect.x += pane.x;
+                q.rect.y += pane.y;
+                q.clip = pane;
+                pages.push(q);
+            }
+        }
         let rotation = self.focused_index().map_or(0, |i| self.views[i].rotation);
         Frame { viewport: self.window, scale: self.scale, pages, rotation, ui: self.ui() }
     }
 
     fn ui(&self) -> Vec<quire_ui::Item> {
-        let mut out = self.search_items();
+        let mut out = self.divider_items();
+        out.extend(self.search_items());
         out.extend(self.hint_items());
         out.extend(self.bars());
         out
@@ -753,7 +776,7 @@ impl App {
     }
 
     /// The page spot under viewport point `(px, py)`.
-    fn anchor_at(&self, i: usize, px: f64, py: f64) -> Option<Anchor> {
+    pub(crate) fn anchor_at(&self, i: usize, px: f64, py: f64) -> Option<Anchor> {
         let l = self.layout(i);
         let v = &self.views[i];
         let (dx, dy) = (v.scroll.0 + px, v.scroll.1 + py);
@@ -764,7 +787,7 @@ impl App {
     }
 
     /// Scroll so the anchored page spot sits under viewport point `(px, py)`.
-    fn restore(&mut self, i: usize, anchor: Option<Anchor>, px: f64, py: f64) {
+    pub(crate) fn restore(&mut self, i: usize, anchor: Option<Anchor>, px: f64, py: f64) {
         if let Some(a) = anchor {
             let l = self.layout(i);
             if let Some([x, y, w, h]) = l.pages.get(a.page.min(l.pages.len().saturating_sub(1))).copied() {

@@ -388,11 +388,28 @@ impl Gpu {
                 pass.set_pipeline(&self.page_pipeline);
                 pass.set_bind_group(1, &self.recolor_bind, &[]);
                 pass.set_vertex_buffer(0, buf.slice(..));
+                let (tw, th) = (viewport.0.max(1.0) as u32, viewport.1.max(1.0) as u32);
+                let mut scissor = None;
                 for (i, q) in scene.tiles.iter().enumerate() {
+                    if q.clip != scissor {
+                        let (x, y, w, h) = match q.clip {
+                            Some(c) => {
+                                let x0 = (c.x.max(0.0) as u32).min(tw);
+                                let y0 = (c.y.max(0.0) as u32).min(th);
+                                let x1 = ((c.x + c.w).max(0.0).ceil() as u32).min(tw);
+                                let y1 = ((c.y + c.h).max(0.0).ceil() as u32).min(th);
+                                (x0, y0, x1.saturating_sub(x0), y1.saturating_sub(y0))
+                            }
+                            None => (0, 0, tw, th),
+                        };
+                        pass.set_scissor_rect(x, y, w, h);
+                        scissor = q.clip;
+                    }
                     pass.set_bind_group(0, &q.texture.bind_group, &[]);
                     let first = i as u32 * 6;
                     pass.draw(first..first + 6, 0..1);
                 }
+                pass.set_scissor_rect(0, 0, tw, th);
             }
             if let Some(buf) = &rect_buf
                 && rects.len() as u32 > under_verts

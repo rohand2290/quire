@@ -109,6 +109,7 @@ impl App {
         }
         let (sx, sy) = self.views[i].scroll;
         let (vw, vh) = (self.views[i].viewport.0 as f64, self.views[i].viewport.1 as f64);
+        let (ox, oy) = self.pane_origin(i);
         let normal = self.config.color("highlight-color");
         let active = self.config.color("highlight-active-color");
         (0..s.hits.len())
@@ -119,7 +120,7 @@ impl App {
                     return None;
                 }
                 let color = if s.current == Some(h) { active } else { normal };
-                Some(quire_ui::Item::Rect { rect: [x as f32, y as f32, w as f32, hh as f32], color })
+                Some(quire_ui::Item::Rect { rect: [x as f32 + ox, y as f32 + oy, w as f32, hh as f32], color })
             })
             .collect()
     }

@@ -172,7 +172,8 @@ impl App {
         let mut out = Vec::new();
         for (name, page, link) in h.labels.iter().filter(|l| l.0.starts_with(&h.typed)) {
             let [x, y, _, _] = self.page_rect_to_view(i, *page, link.rect);
-            let (x, y) = (x as f32, y as f32);
+            let (ox, oy) = self.pane_origin(i);
+            let (x, y) = (x as f32 + ox, y as f32 + oy);
             let w = name.chars().count() as f32 * lh * 0.4 + 6.0;
             out.push(quire_ui::Item::Rect { rect: [x, y, w, lh], color: [bg[0], bg[1], bg[2], 1.0] });
             out.push(quire_ui::Item::Text {

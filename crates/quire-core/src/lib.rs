@@ -9,6 +9,7 @@ mod hints;
 mod input;
 pub mod layout;
 mod nav;
+mod panes;
 mod persist;
 mod picker;
 mod search;

@@ -15,6 +15,7 @@ pub static COMMANDS: &[(&str, CommandFn, &str)] = &[
     ("blist", cmd_blist, "list bookmarks"),
     ("bmark", cmd_bmark, "bmark <name>: bookmark this spot"),
     ("focus_inputbar", cmd_focus_inputbar, "focus_inputbar [text]"),
+    ("focus_next", cmd_focus_next, "focus the other pane"),
     ("follow", cmd_follow, "label the links on screen; type a label to follow it"),
     ("fullscreen", cmd_fullscreen, "toggle full screen"),
     ("goto", cmd_goto, "goto <top|bottom>, or page N with a count"),
@@ -23,6 +24,7 @@ pub static COMMANDS: &[(&str, CommandFn, &str)] = &[
     ("mark_add", cmd_mark_add, "set the mark named by the next key"),
     ("mark_evaluate", cmd_mark_evaluate, "go to the mark named by the next key"),
     ("navigate", cmd_navigate, "navigate <next|previous> page"),
+    ("only", cmd_only, "close the other pane"),
     ("open", cmd_open, "open <path>"),
     ("open_recent", cmd_open_recent, "pick a recent file or a PDF in this folder"),
     ("page", cmd_page, "page <n>"),
@@ -33,6 +35,7 @@ pub static COMMANDS: &[(&str, CommandFn, &str)] = &[
     ("search", cmd_search, "search forward|backward: next or previous match"),
     ("set", cmd_set, "set <option> <value>"),
     ("source", cmd_source, "read the rc file again"),
+    ("split", cmd_split, "split [path]: a second pane, of this or another document"),
     ("theme", cmd_theme, "theme <name>: apply a theme for this session"),
     ("toggle_index", cmd_toggle_index, "show the outline"),
     ("toggle_page_mode", cmd_toggle_page_mode, "toggle two-page layout"),
@@ -303,6 +306,20 @@ fn cmd_bdelete(_app: &mut App, args: &[String], _count: Option<u32>) -> Out {
 
 fn cmd_open_recent(app: &mut App, _args: &[String], _count: Option<u32>) -> Out {
     Ok(vec![app.list_files()])
+}
+
+fn cmd_split(app: &mut App, args: &[String], _count: Option<u32>) -> Out {
+    let path = (!args.is_empty()).then(|| quire_config::expand_path(&args.join(" "), None, app.home()));
+    Ok(app.split(path))
+}
+
+fn cmd_only(app: &mut App, _args: &[String], _count: Option<u32>) -> Out {
+    Ok(app.only())
+}
+
+fn cmd_focus_next(app: &mut App, _args: &[String], _count: Option<u32>) -> Out {
+    app.focus_next();
+    Ok(vec![])
 }
 
 fn cmd_abort(app: &mut App, _args: &[String], _count: Option<u32>) -> Out {

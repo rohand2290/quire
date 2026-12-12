@@ -84,6 +84,8 @@ pub struct CanvasState {
     pdf: Option<quire_pdf::PdfDoc>,
     /// Watches the PDF for auto-reload; dropped with the window.
     watcher: Option<notify::RecommendedWatcher>,
+    /// Documents opened for a second pane (`:split <path>`), released with the window.
+    split_docs: Vec<quire_core::DocId>,
 }
 
 pub struct CanvasIvars {
@@ -220,6 +222,7 @@ impl CanvasView {
             path: doc.path.clone(),
             pdf: None,
             watcher: None,
+            split_docs: Vec::new(),
         };
         let ivars = CanvasIvars {
             state: RefCell::new(state),
@@ -426,7 +429,19 @@ impl CanvasView {
                     let recent = recent.into_iter().filter(|p| p.is_file()).collect();
                     self.send(Event::Files { recent, folder: dir.map(|d| pdfs_in(&d)).unwrap_or_default() });
                 }
-                Effect::RequestTiles(_) | Effect::Redraw | Effect::OpenSplit(_) | Effect::CloseDoc(_) => {}
+                Effect::OpenSplit(path) => match crate::window::read_pages(&path) {
+                    Ok(pages) => {
+                        let id = shell::with(|s| s.open_doc(path.clone()));
+                        self.ivars().state.borrow_mut().split_docs.push(id);
+                        self.send(Event::SplitOpened(quire_core::Document { id, path, pages }));
+                    }
+                    Err(e) => self.send(Event::Error(e)),
+                },
+                Effect::CloseDoc(id) => {
+                    self.ivars().state.borrow_mut().split_docs.retain(|d| *d != id);
+                    shell::with(|s| s.close_doc(id));
+                }
+                Effect::RequestTiles(_) | Effect::Redraw => {}
             }
         }
     }
@@ -571,10 +586,15 @@ impl CanvasView {
             }
             let under: Vec<_> = c.pages.iter().map(|r| (*r, paper)).collect();
             let tiles: Vec<_> = c
-                .tiles
+                .placed
                 .iter()
-                .filter_map(|(k, dest)| {
-                    s.cache.peek(k).map(|texture| PageQuad { texture, dest: *dest, rotation: c.rotation, clip: None })
+                .filter_map(|t| {
+                    s.cache.peek(&t.key).map(|texture| PageQuad {
+                        texture,
+                        dest: t.dest,
+                        rotation: t.rotation,
+                        clip: Some(t.clip),
+                    })
                 })
                 .collect();
             let scene = Scene { under: &under, tiles: &tiles, over: &over, text: &text_quads };
@@ -669,8 +689,14 @@ impl CanvasView {
         st.surface = None;
         st.watcher = None;
         let (id, doc) = (st.id, st.doc);
+        let split_docs = std::mem::take(&mut st.split_docs);
         drop(st);
-        shell::with(|s| s.close(id, doc));
+        shell::with(|s| {
+            for d in split_docs {
+                s.close_doc(d);
+            }
+            s.close(id, doc)
+        });
     }
 }
 

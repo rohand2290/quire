@@ -56,6 +56,9 @@ map /           focus_inputbar "/"
 map ?           focus_inputbar "?"
 map f           follow
 map <Tab>       toggle_index
+map <C-w>v      split
+map <C-w>w      focus_next
+map <C-w>o      only
 map n           search forward
 map N           search backward
 map o           open_recent
