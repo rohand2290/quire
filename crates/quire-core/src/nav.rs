@@ -59,6 +59,7 @@ impl App {
         self.links.retain(|(d, _), _| *d != old);
         self.search = None;
         self.hints = None;
+        self.outlines.remove(&old);
         for (i, p) in kept {
             self.views[i].doc = new;
             self.views[i].text_span = None;

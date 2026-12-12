@@ -30,6 +30,7 @@ pub static COMMANDS: &[(&str, CommandFn, &str)] = &[
     ("set", cmd_set, "set <option> <value>"),
     ("source", cmd_source, "read the rc file again"),
     ("theme", cmd_theme, "theme <name>: apply a theme for this session"),
+    ("toggle_index", cmd_toggle_index, "show the outline"),
     ("toggle_page_mode", cmd_toggle_page_mode, "toggle two-page layout"),
     ("toggle_statusbar", cmd_toggle_statusbar, "show or hide the statusbar"),
     ("unmap", cmd_unmap, "unmap [mode] <keys>"),
@@ -274,6 +275,12 @@ fn cmd_search(app: &mut App, args: &[String], count: Option<u32>) -> Out {
 
 fn cmd_follow(app: &mut App, _args: &[String], _count: Option<u32>) -> Out {
     Ok(app.start_hints())
+}
+
+fn cmd_toggle_index(app: &mut App, _args: &[String], _count: Option<u32>) -> Out {
+    let mut fx = vec![];
+    app.show_outline(&mut fx);
+    Ok(fx)
 }
 
 fn cmd_abort(app: &mut App, _args: &[String], _count: Option<u32>) -> Out {

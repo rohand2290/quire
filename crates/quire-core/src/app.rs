@@ -104,6 +104,10 @@ pub struct App {
     /// Links per (document, page), read on demand.
     pub(crate) links: std::collections::HashMap<(DocId, crate::PageIndex), Vec<crate::Link>>,
     pub(crate) hints: Option<crate::hints::Hints>,
+    pub(crate) picker: Option<crate::picker::Picker>,
+    pub(crate) outlines: std::collections::HashMap<DocId, Vec<crate::OutlineItem>>,
+    /// Tab was pressed before the outline arrived.
+    pub(crate) outline_wanted: bool,
 }
 
 /// A spot on a page, as fractions of the page's width and height, used to keep the reader's
@@ -151,6 +155,9 @@ impl App {
             search: None,
             links: Default::default(),
             hints: None,
+            picker: None,
+            outlines: Default::default(),
+            outline_wanted: false,
         }
     }
 
@@ -187,7 +194,7 @@ impl App {
 
     /// The open picker (outline, bookmarks, files): its input line, rows and selected row.
     pub fn picker(&self) -> Option<(String, Vec<CompletionRow>, usize)> {
-        None
+        self.picker.as_ref().map(|p| (p.line(), p.rows(), p.selected))
     }
 
     /// Marks set in the focused document, by letter.
@@ -286,7 +293,7 @@ impl App {
             Event::DocReloaded { old, doc } => self.reload(old, doc, &mut fx),
             Event::SearchResults { doc, query, hits } => self.search_results(doc, &query, hits, &mut fx),
             Event::Links { doc, links } => self.links_arrived(doc, links, &mut fx),
-            Event::Outline { .. } => {}
+            Event::Outline { doc, items } => self.outline_arrived(doc, items, &mut fx),
             Event::TextBounds { doc, bounds } => {
                 for (p, b) in bounds {
                     self.text_bounds.insert((doc, p), b);
@@ -329,6 +336,10 @@ impl App {
             if let Err(e) = self.input_key(k, fx) {
                 self.notify_error(e, fx);
             }
+            return;
+        }
+        if self.picker.is_some() {
+            self.picker_key(k);
             return;
         }
         if self.hints.is_some() {
@@ -476,6 +487,19 @@ impl App {
         let (w, h) = self.window;
         let lh = self.line_height();
         let y = h - lh;
+        if let Some(p) = &self.picker {
+            let line = p.line();
+            let mut out = quire_ui::input(w, y, lh, &line, line.chars().count(), c("inputbar-bg"), c("inputbar-fg"));
+            let colors = quire_ui::CompletionColors {
+                bg: c("completion-bg"),
+                fg: c("completion-fg"),
+                highlight_bg: c("completion-highlight-bg"),
+                highlight_fg: c("completion-highlight-fg"),
+            };
+            let max = self.config.int("n-completion-items").max(1) as usize;
+            out.extend(quire_ui::completion(w, y, lh, &p.rows(), Some(p.selected), max, &colors));
+            return out;
+        }
         if self.mode == Mode::Command {
             let mut out =
                 quire_ui::input(w, y, lh, &self.input.text, self.input.cursor, c("inputbar-bg"), c("inputbar-fg"));

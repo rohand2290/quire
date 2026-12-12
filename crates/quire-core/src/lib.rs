@@ -9,6 +9,7 @@ mod hints;
 mod input;
 pub mod layout;
 mod nav;
+mod picker;
 mod search;
 pub mod tiles;
 
@@ -229,6 +230,11 @@ pub enum Effect {
     /// Send `Event::Tick` after this long (a key timeout or a notification ending).
     WakeAfter(std::time::Duration),
     OpenDocument(std::path::PathBuf),
+    /// Open a document at a saved spot (a bookmark, a recent file).
+    OpenDocumentAt {
+        path: std::path::PathBuf,
+        at: Option<Pos>,
+    },
     /// Measure these pages' text and answer with `Event::TextBounds`.
     FindTextBounds {
         doc: DocId,

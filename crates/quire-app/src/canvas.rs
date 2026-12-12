@@ -384,7 +384,12 @@ impl CanvasView {
                     self.send(Event::Links { doc, links: links.unwrap_or_default() });
                 }
                 Effect::OpenUrl(url) => open_url(&url),
-                Effect::RequestTiles(_) | Effect::Redraw | Effect::FindOutline { .. } => {}
+                Effect::FindOutline { doc } => {
+                    let items = self.with_pdf(|pdf| pdf.outline()).unwrap_or_default();
+                    self.send(Event::Outline { doc, items });
+                }
+                Effect::OpenDocumentAt { path, .. } => crate::app::open_path_from(path, self),
+                Effect::RequestTiles(_) | Effect::Redraw => {}
             }
         }
     }
