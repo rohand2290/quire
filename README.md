@@ -58,7 +58,8 @@ cargo run --release -p quire-app -- paper.pdf
 Open a PDF from the terminal, or through Finder (Open With), the Dock, or File > Open (Cmd-O):
 
 ```sh
-open -a Quire paper.pdf
+quire paper.pdf          # installed by the Homebrew cask
+open -a Quire paper.pdf  # same thing, without the cask
 ```
 
 Common keys:

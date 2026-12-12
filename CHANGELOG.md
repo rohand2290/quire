@@ -7,6 +7,8 @@
   `scripts/release.sh` builds a universal (arm64 and x86_64) bundle, zips it to
   `target/dist/Quire-<version>.zip` and writes the cask's version and sha256 from
   `scripts/quire.rb.in`. `UNIVERSAL=1 scripts/bundle.sh` builds the universal bundle alone.
+- The cask puts a `quire` command on the PATH: a wrapper that runs `open -a Quire "$@"`, so
+  the shell is free and a running Quire opens the file in a new window.
 
 ## M5 paper tools (v0.0.0-m5)
 
