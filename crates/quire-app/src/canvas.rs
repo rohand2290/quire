@@ -426,7 +426,7 @@ impl CanvasView {
                     let recent = recent.into_iter().filter(|p| p.is_file()).collect();
                     self.send(Event::Files { recent, folder: dir.map(|d| pdfs_in(&d)).unwrap_or_default() });
                 }
-                Effect::RequestTiles(_) | Effect::Redraw => {}
+                Effect::RequestTiles(_) | Effect::Redraw | Effect::OpenSplit(_) | Effect::CloseDoc(_) => {}
             }
         }
     }
@@ -574,7 +574,7 @@ impl CanvasView {
                 .tiles
                 .iter()
                 .filter_map(|(k, dest)| {
-                    s.cache.peek(k).map(|texture| PageQuad { texture, dest: *dest, rotation: c.rotation })
+                    s.cache.peek(k).map(|texture| PageQuad { texture, dest: *dest, rotation: c.rotation, clip: None })
                 })
                 .collect();
             let scene = Scene { under: &under, tiles: &tiles, over: &over, text: &text_quads };

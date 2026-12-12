@@ -61,7 +61,7 @@ fn page_quad_draws_texture_over_clear_color() {
     let (target, view) = target(&gpu);
     // A 2 x 1 texture: red on the left, green on the right.
     let tex = PageTexture::upload(&gpu, 2, 1, &[255, 0, 0, 255, 0, 255, 0, 255]);
-    let quads = [PageQuad { texture: &tex, dest: RectF { x: 0.0, y: 0.0, w: 32.0, h: 32.0 }, rotation: 0 }];
+    let quads = [PageQuad { texture: &tex, dest: RectF { x: 0.0, y: 0.0, w: 32.0, h: 32.0 }, rotation: 0, clip: None }];
     gpu.draw(
         &view,
         (W as f32, H as f32),
@@ -82,7 +82,8 @@ fn solid_rects_draw_under_tiles() {
     let tex = PageTexture::upload(&gpu, 1, 1, &[255, 0, 0, 255]);
     // A white page background over the whole right half, and a red tile over its left half.
     let under = [(RectF { x: 32.0, y: 0.0, w: 32.0, h: 32.0 }, [1.0, 1.0, 1.0, 1.0])];
-    let quads = [PageQuad { texture: &tex, dest: RectF { x: 32.0, y: 0.0, w: 16.0, h: 32.0 }, rotation: 0 }];
+    let quads =
+        [PageQuad { texture: &tex, dest: RectF { x: 32.0, y: 0.0, w: 16.0, h: 32.0 }, rotation: 0, clip: None }];
     gpu.draw(
         &view,
         (W as f32, H as f32),
@@ -101,7 +102,8 @@ fn rotated_quads_turn_their_texture_clockwise() {
     let (target, view) = target(&gpu);
     // Red on the left, green on the right; turned 90 degrees clockwise, red is on top.
     let tex = PageTexture::upload(&gpu, 2, 1, &[255, 0, 0, 255, 0, 255, 0, 255]);
-    let quads = [PageQuad { texture: &tex, dest: RectF { x: 0.0, y: 0.0, w: 32.0, h: 32.0 }, rotation: 90 }];
+    let quads =
+        [PageQuad { texture: &tex, dest: RectF { x: 0.0, y: 0.0, w: 32.0, h: 32.0 }, rotation: 90, clip: None }];
     gpu.draw(&view, (W as f32, H as f32), [0.0; 4], &Scene { tiles: &quads, ..Default::default() });
     let rgba = read_back(&gpu, &target);
     assert_eq!(px(&rgba, 16, 3), [255, 0, 0, 255], "top: red");
@@ -109,11 +111,24 @@ fn rotated_quads_turn_their_texture_clockwise() {
 }
 
 #[test]
+fn a_clipped_quad_draws_only_inside_its_clip() {
+    let gpu = pollster::block_on(Gpu::new(None, FORMAT)).expect("gpu");
+    let (target, view) = target(&gpu);
+    let tex = PageTexture::upload(&gpu, 1, 1, &[255, 0, 0, 255]);
+    let clip = Some(RectF { x: 0.0, y: 0.0, w: 16.0, h: 32.0 });
+    let quads = [PageQuad { texture: &tex, dest: RectF { x: 0.0, y: 0.0, w: 32.0, h: 32.0 }, rotation: 0, clip }];
+    gpu.draw(&view, (W as f32, H as f32), [0.0; 4], &Scene { tiles: &quads, ..Default::default() });
+    let rgba = read_back(&gpu, &target);
+    assert_eq!(px(&rgba, 8, 16), [255, 0, 0, 255], "inside");
+    assert_eq!(px(&rgba, 24, 16), [0, 0, 0, 0], "clipped");
+}
+
+#[test]
 fn ui_rects_draw_over_tiles() {
     let gpu = pollster::block_on(Gpu::new(None, FORMAT)).expect("gpu");
     let (target, view) = target(&gpu);
     let tex = PageTexture::upload(&gpu, 1, 1, &[255, 0, 0, 255]);
-    let quads = [PageQuad { texture: &tex, dest: RectF { x: 0.0, y: 0.0, w: 64.0, h: 32.0 }, rotation: 0 }];
+    let quads = [PageQuad { texture: &tex, dest: RectF { x: 0.0, y: 0.0, w: 64.0, h: 32.0 }, rotation: 0, clip: None }];
     // A green bar over the bottom half.
     let over = [(RectF { x: 0.0, y: 16.0, w: 64.0, h: 16.0 }, [0.0, 1.0, 0.0, 1.0])];
     gpu.draw(&view, (W as f32, H as f32), [0.0; 4], &Scene { tiles: &quads, over: &over, ..Default::default() });

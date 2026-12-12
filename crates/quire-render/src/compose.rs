@@ -20,6 +20,17 @@ pub struct Composition {
     pub missing: Vec<TileKey>,
     /// Clockwise turn to give each tile's texture (its dest is already turned).
     pub rotation: u16,
+    /// Every drawn tile with its own rotation and pane clip (device px), in draw order.
+    pub placed: Vec<Placed>,
+}
+
+/// A tile to draw: where, turned how far, and clipped to which pane.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Placed {
+    pub key: TileKey,
+    pub dest: RectF,
+    pub rotation: u16,
+    pub clip: RectF,
 }
 
 pub fn compose<T>(frame: &Frame, cache: &TileCache<T>) -> Composition {
@@ -89,6 +100,8 @@ mod tests {
             rect: RectF { x: 0.0, y, w: 612.0, h: 792.0 },
             scale_milli: 2000,
             tiles,
+            rotation: 0,
+            clip: RectF { x: 0.0, y: 0.0, w: 612.0, h: 800.0 },
         }
     }
 
@@ -170,6 +183,25 @@ mod tests {
         // Upright tile (0, 0) is the top-left 1024 x 1024 px of a 1224 x 1584 px page; turned
         // clockwise it is the top-right of the 1584 x 1224 px drawn page.
         assert_eq!(c.tiles, vec![(sharp(0, 0, 0), RectF { x: 560.0, y: 0.0, w: 1024.0, h: 1024.0 })]);
+    }
+
+    #[test]
+    fn each_tile_carries_its_pages_rotation_and_pane_clip_in_device_px() {
+        let mut cache = TileCache::new(1 << 30);
+        cache.insert(sharp(0, 0, 0), (), 1);
+        cache.insert(sharp(1, 0, 0), (), 1);
+        let mut left = page(0, 0.0);
+        left.clip = RectF { x: 0.0, y: 0.0, w: 305.5, h: 800.0 };
+        let mut right = page(1, 0.0);
+        right.rotation = 90;
+        right.rect = RectF { x: 306.5, y: 0.0, w: 792.0, h: 612.0 };
+        right.clip = RectF { x: 306.5, y: 0.0, w: 305.5, h: 800.0 };
+        let c = compose(&frame(vec![left, right]), &cache);
+        let l = c.placed.iter().find(|t| t.key.page == 0).unwrap();
+        let r = c.placed.iter().find(|t| t.key.page == 1).unwrap();
+        assert_eq!((l.rotation, l.clip), (0, RectF { x: 0.0, y: 0.0, w: 611.0, h: 1600.0 }));
+        assert_eq!((r.rotation, r.clip), (90, RectF { x: 613.0, y: 0.0, w: 611.0, h: 1600.0 }));
+        assert_eq!(r.dest, RectF { x: 613.0 + 560.0, y: 0.0, w: 1024.0, h: 1024.0 });
     }
 
     #[test]

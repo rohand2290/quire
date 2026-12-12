@@ -74,6 +74,8 @@ pub struct PageQuad<'a> {
     pub dest: RectF,
     /// Clockwise turn of the texture inside `dest`: 0, 90, 180 or 270.
     pub rotation: u16,
+    /// Only this part of the target (device px) is drawn; None draws everywhere.
+    pub clip: Option<RectF>,
 }
 
 /// One uploaded page tile.

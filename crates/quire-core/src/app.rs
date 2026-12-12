@@ -318,6 +318,7 @@ impl App {
             Event::Links { doc, links } => self.links_arrived(doc, links, &mut fx),
             Event::Outline { doc, items } => self.outline_arrived(doc, items, &mut fx),
             Event::RestoreState(s) => self.restore_state(s, &mut fx),
+            Event::SplitOpened(_) => {}
             Event::Bookmarks(list) => self.bookmarks_arrived(list, &mut fx),
             Event::Files { recent, folder } => self.files_arrived(recent, folder, &mut fx),
             Event::TextBounds { doc, bounds } => {
@@ -881,6 +882,8 @@ impl App {
                 rect: RectF { x: (px - x0) as f32, y: (py - y0) as f32, w: pw as f32, h: ph as f32 },
                 scale_milli: sharp,
                 tiles,
+                rotation: v.rotation,
+                clip: RectF { x: 0.0, y: 0.0, w: vw as f32, h: vh as f32 },
             });
         }
         for &p in &ahead {

@@ -237,6 +237,8 @@ pub enum Event {
         recent: Vec<std::path::PathBuf>,
         folder: Vec<std::path::PathBuf>,
     },
+    /// A document opened for the second pane (`:split <path>`).
+    SplitOpened(Document),
     /// Something the shell did for this window failed (`:open` of a missing file).
     Error(String),
     /// The current time. The shell sends one before each key press and when a `WakeAfter`
@@ -303,6 +305,10 @@ pub enum Effect {
     },
     /// Open a web link in the default browser.
     OpenUrl(String),
+    /// Open a document for a second pane; answer with `Event::SplitOpened`.
+    OpenSplit(std::path::PathBuf),
+    /// A document no pane shows any more: let its tiles go.
+    CloseDoc(DocId),
     /// Read the rc file again (`:source`).
     SourceConfig,
     ToggleFullscreen,
@@ -334,4 +340,8 @@ pub struct PageQuad {
     /// The sharp scale for this frame.
     pub scale_milli: u32,
     pub tiles: Vec<TileKey>,
+    /// Clockwise turn of this page's tiles (its view's rotation).
+    pub rotation: u16,
+    /// The pane this page is drawn in (logical px); nothing outside it is drawn.
+    pub clip: RectF,
 }
