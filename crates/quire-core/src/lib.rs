@@ -170,6 +170,15 @@ pub struct TextLine {
     pub text: String,
 }
 
+/// A reference in a page's text ("[12]", "Figure 3", "Eq. (4)", "Theorem 2.1"), with
+/// where it points when that was found. Rects are displayed page points.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Ref {
+    pub rect: RectF,
+    pub text: String,
+    pub target: Option<(PageIndex, RectF)>,
+}
+
 /// A saved highlight: a character range on a page, in a letter's color, with its text.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Highlight {
@@ -281,6 +290,16 @@ pub enum Event {
         page: PageIndex,
         lines: Vec<TextLine>,
     },
+    /// The references on these pages.
+    Refs {
+        doc: DocId,
+        refs: Vec<(PageIndex, Vec<Ref>)>,
+    },
+    /// The pointer moved (window px), with Cmd held or not.
+    Hover {
+        at: (f32, f32),
+        cmd: bool,
+    },
     /// The document's saved highlights.
     Highlights {
         doc: DocId,
@@ -362,6 +381,11 @@ pub enum Effect {
         page: PageIndex,
     },
     SaveHighlight(Highlight),
+    /// Find the references on these pages and answer with `Event::Refs`.
+    FindRefs {
+        doc: DocId,
+        pages: Vec<PageIndex>,
+    },
     /// Write `markdown` to `path`.
     ExportHighlights {
         path: std::path::PathBuf,

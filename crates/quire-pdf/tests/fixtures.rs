@@ -235,3 +235,30 @@ fn lines_are_text_line_boxes_in_reading_order() {
     assert!(lines.windows(2).all(|w| w[0].start + w[0].len <= w[1].start), "{:?}", &lines[..3]);
     assert!(open("scanned-pset.pdf").lines(0).is_empty());
 }
+
+#[test]
+fn refs_find_citations_figures_equations_and_theorems_with_targets() {
+    let doc = open("text-paper.pdf");
+    let last = doc.page_count() - 1;
+    let all: Vec<(u32, quire_core::Ref)> =
+        (0..doc.page_count()).flat_map(|p| doc.refs(p).into_iter().map(move |r| (p, r))).collect();
+    let find = |text: &str| {
+        all.iter()
+            .find(|(_, r)| r.text.replace('\n', " ") == text)
+            .unwrap_or_else(|| panic!("{text} not in {:?}", all.iter().map(|r| &r.1.text).collect::<Vec<_>>()))
+            .1
+            .clone()
+    };
+    for cite in ["[1]", "[2]", "[3]"] {
+        let r = find(cite);
+        let (page, t) = r.target.unwrap_or_else(|| panic!("{cite} has no target"));
+        assert!(page >= last.saturating_sub(1), "{cite} points to the reference list, not page {page}");
+        assert!(t.x < 100.0 || t.x > 290.0, "a reference entry starts its line: {t:?}");
+    }
+    for name in ["Figure 1", "Table 1", "Theorem 1", "Equation (1)", "Eq. (2)"] {
+        let r = find(name);
+        let (_, t) = r.target.unwrap_or_else(|| panic!("{name} has no target"));
+        assert!(t.w > 0.0 && t.h > 0.0, "{name}: {t:?}");
+        assert!(r.rect != t, "{name} points somewhere else than itself");
+    }
+}

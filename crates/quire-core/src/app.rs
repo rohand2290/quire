@@ -338,6 +338,7 @@ impl App {
             Event::Lines { doc, page, lines } => self.lines_arrived(doc, page, lines, &mut fx),
             Event::Highlights { doc, list } => self.highlights_arrived(doc, list),
             Event::Message(m) => self.notify(m, false, &mut fx),
+            Event::Refs { .. } | Event::Hover { .. } => {}
             Event::Bookmarks(list) => self.bookmarks_arrived(list, &mut fx),
             Event::Files { recent, folder } => self.files_arrived(recent, folder, &mut fx),
             Event::TextBounds { doc, bounds } => {

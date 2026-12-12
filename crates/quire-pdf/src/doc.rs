@@ -184,6 +184,12 @@ impl PdfDoc {
             .collect()
     }
 
+    /// References on the page and their targets.
+    pub fn refs(&self, i: PageIndex) -> Vec<quire_core::Ref> {
+        let _ = i;
+        vec![]
+    }
+
     /// Every match of `query` in document order, as (page, displayed rect). Smart case: a
     /// query with no capitals ignores case.
     pub fn find(&self, query: &str) -> Vec<(PageIndex, RectF)> {

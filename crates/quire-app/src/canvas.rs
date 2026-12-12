@@ -460,7 +460,7 @@ impl CanvasView {
                     Ok(()) => self.send(Event::Message(format!("highlights written to {}", path.display()))),
                     Err(e) => self.send(Event::Error(format!("{}: {e}", path.display()))),
                 },
-                Effect::RequestTiles(_) | Effect::Redraw => {}
+                Effect::RequestTiles(_) | Effect::Redraw | Effect::FindRefs { .. } => {}
             }
         }
     }
