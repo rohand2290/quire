@@ -10,6 +10,9 @@ path = "src/main.rs"
 
 [dependencies]
 quire-core.workspace = true
+quire-config.workspace = true
+quire-input.workspace = true
+quire-ui.workspace = true
 log.workspace = true
 env_logger.workspace = true
 
@@ -25,3 +28,6 @@ objc2-app-kit.workspace = true
 wgpu.workspace = true
 raw-window-handle.workspace = true
 pollster.workspace = true
+notify.workspace = true
+objc2-core-graphics.workspace = true
+objc2-core-foundation.workspace = true

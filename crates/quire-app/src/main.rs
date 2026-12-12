@@ -6,11 +6,15 @@ mod bench;
 #[cfg(target_os = "macos")]
 mod canvas;
 #[cfg(target_os = "macos")]
+mod config;
+#[cfg(target_os = "macos")]
 mod menu;
 #[cfg(target_os = "macos")]
 mod shell;
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 mod stats;
+#[cfg(target_os = "macos")]
+mod text;
 #[cfg(target_os = "macos")]
 mod window;
 
@@ -148,7 +152,19 @@ mod app {
         }
     }
 
-    /// No inputbar until M2, so open errors go to an alert instead of crashing.
+    thread_local! {
+        static DELEGATE: RefCell<Option<Retained<AppDelegate>>> = const { RefCell::new(None) };
+    }
+
+    /// Open a document in a new window (`:open`).
+    pub fn open_path(path: PathBuf) {
+        if let Some(d) = DELEGATE.with(|d| d.borrow().clone()) {
+            d.open_path(path);
+        }
+    }
+
+    /// Open errors before any window exists go to an alert; inside a window they would be
+    /// lost when it fails to appear.
     fn show_error(mtm: MainThreadMarker, msg: &str) {
         log::error!("{msg}");
         let alert = NSAlert::new(mtm);
@@ -163,6 +179,7 @@ mod app {
         app.setActivationPolicy(NSApplicationActivationPolicy::Regular);
         let delegate = AppDelegate::new(mtm);
         app.setDelegate(Some(ProtocolObject::from_ref(&*delegate)));
+        DELEGATE.with(|d| *d.borrow_mut() = Some(delegate.clone()));
         app.run();
     }
 }

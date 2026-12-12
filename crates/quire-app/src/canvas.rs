@@ -8,23 +8,47 @@ use std::time::Instant;
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
-use objc2_app_kit::{NSEvent, NSEventPhase, NSResponder, NSView};
+use objc2_app_kit::{NSApplication, NSEvent, NSEventModifierFlags, NSEventPhase, NSResponder, NSView};
 use objc2_foundation::{NSObject, NSRect, NSRunLoop, NSRunLoopCommonModes, NSSize};
 use objc2_quartz_core::{CADisplayLink, CAFrameRateRange};
-use quire_core::{App, DocId, Document, Effect, Event, Settings, TileKey};
-use quire_gpu::{Gpu, PageQuad, Scene};
+use quire_core::{App, DocId, Document, Effect, Event, RectF, TileKey};
+use quire_gpu::{Gpu, PageQuad, Scene, TextQuad};
+use quire_input::{KeyPress, Mods};
 use quire_render::compose::compose;
+use quire_ui::{Align, Item};
 use raw_window_handle::{AppKitDisplayHandle, AppKitWindowHandle, RawDisplayHandle, RawWindowHandle};
 
 use crate::bench::Bench;
 use crate::shell::{self, SURFACE_FORMAT};
+use crate::text::TextRaster;
 
-/// `default-bg` until the config arrives in M2 (#1d2021).
-const DEFAULT_BG: [u8; 3] = [0x1d, 0x20, 0x21];
-
-fn srgb_to_linear(c: u8) -> f64 {
-    let c = c as f64 / 255.0;
+fn srgb_to_linear(c: f32) -> f32 {
     if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) }
+}
+
+/// A config color (sRGB) as the linear color the shaders blend in.
+fn linear(c: [f32; 4]) -> [f32; 4] {
+    [srgb_to_linear(c[0]), srgb_to_linear(c[1]), srgb_to_linear(c[2]), c[3]]
+}
+
+/// Logical px to device px, snapped to whole pixels.
+fn device(r: [f32; 4], s: f32) -> RectF {
+    let (x0, y0) = ((r[0] * s).round(), (r[1] * s).round());
+    let (x1, y1) = (((r[0] + r[2]) * s).round(), ((r[1] + r[3]) * s).round());
+    RectF { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }
+}
+
+/// Send a tick to every window: a key timeout or a notification may have come due.
+fn tick_all() {
+    for v in shell::with(|s| s.live_canvases()) {
+        v.send(Event::Tick(Instant::now()));
+    }
+}
+
+fn wake_after(d: std::time::Duration) {
+    // A little late rather than early, so the deadline has passed when the tick arrives.
+    let when = dispatch2::DispatchTime::NOW.time((d.as_nanos() as i64).saturating_add(5_000_000));
+    let _ = dispatch2::DispatchQueue::main().after(when, tick_all);
 }
 
 pub struct CanvasState {
@@ -37,6 +61,7 @@ pub struct CanvasState {
     wanted: Vec<TileKey>,
     bench: Option<Bench>,
     closed: bool,
+    text: Option<TextRaster>,
 }
 
 pub struct CanvasIvars {
@@ -95,6 +120,18 @@ define_class!(
             self.send_resize();
         }
 
+        #[unsafe(method(keyDown:))]
+        fn key_down(&self, ev: &NSEvent) {
+            match self.key_press(ev) {
+                Some(k) => {
+                    self.send(Event::Tick(Instant::now()));
+                    self.send(Event::Key(k));
+                }
+                // SAFETY: forwarding to NSResponder's implementation with the same event.
+                None => unsafe { msg_send![super(self), keyDown: ev] },
+            }
+        }
+
         #[unsafe(method(scrollWheel:))]
         fn scroll_wheel(&self, ev: &NSEvent) {
             let (dx, dy, precise) = (ev.scrollingDeltaX(), ev.scrollingDeltaY(), ev.hasPreciseScrollingDeltas());
@@ -147,8 +184,9 @@ define_class!(
 
 impl CanvasView {
     pub fn new(mtm: MainThreadMarker, frame: NSRect, doc: Document) -> Retained<Self> {
+        let (config, errors) = crate::config::current();
         let state = CanvasState {
-            app: App::new(Settings::default()),
+            app: App::with_config(config),
             doc: doc.id,
             id: 0,
             surface: None,
@@ -156,6 +194,7 @@ impl CanvasView {
             wanted: Vec::new(),
             bench: Bench::from_env(),
             closed: false,
+            text: None,
         };
         let ivars = CanvasIvars {
             state: RefCell::new(state),
@@ -169,11 +208,20 @@ impl CanvasView {
         let this: Retained<Self> = unsafe { msg_send![super(this), initWithFrame: frame] };
         this.setWantsLayer(true);
         let id = shell::with(|s| s.register(&this));
-        this.ivars().state.borrow_mut().id = id;
+        {
+            let mut st = this.ivars().state.borrow_mut();
+            st.id = id;
+            st.app.set_home(crate::config::home());
+        }
         // Request the first tiles before setting up the GPU, so the workers' first (cold)
         // PDFKit render overlaps surface and device creation.
         this.send_resize();
         this.send(Event::DocOpened(doc));
+        if !errors.is_empty() {
+            let config = this.ivars().state.borrow().app.config.clone();
+            this.send(Event::Tick(Instant::now()));
+            this.send(Event::ConfigReloaded { config: Box::new(config), errors });
+        }
         this.create_surface();
         this.start_display_link();
         this
@@ -233,6 +281,29 @@ impl CanvasView {
         self.send(Event::Resize { width: size.width as f32, height: size.height as f32, scale: scale as f32 });
     }
 
+    /// The key press for a key-down, or None to let AppKit have it: keys Quire has no name
+    /// for, and Command shortcuts the keymap does not use (they belong to the menus).
+    fn key_press(&self, ev: &NSEvent) -> Option<KeyPress> {
+        let f = ev.modifierFlags();
+        let mods = Mods {
+            ctrl: f.contains(NSEventModifierFlags::Control),
+            alt: f.contains(NSEventModifierFlags::Option),
+            shift: f.contains(NSEventModifierFlags::Shift),
+            cmd: f.contains(NSEventModifierFlags::Command),
+        };
+        let chars = ev.characters().map(|s| s.to_string()).unwrap_or_default();
+        let plain = ev.charactersIgnoringModifiers().map(|s| s.to_string()).unwrap_or_default();
+        let k = quire_input::from_mac(ev.keyCode(), &chars, &plain, mods)?;
+        if mods.cmd {
+            let st = self.ivars().state.try_borrow().ok()?;
+            let typing = st.app.mode() == quire_core::Mode::Command;
+            if typing || !st.app.config.keymap(quire_input::Mode::Normal).starts_with(&k) {
+                return None;
+            }
+        }
+        Some(k)
+    }
+
     fn command(&self, name: &str, args: &[&str]) {
         self.send(Event::Command {
             name: name.into(),
@@ -250,6 +321,8 @@ impl CanvasView {
         if let Some(err) = st.app.last_error.take() {
             log::warn!("{err}");
         }
+        // AppKit work waits until the state is released: it can call back into this view.
+        let mut later = Vec::new();
         for e in effects {
             match e {
                 Effect::RequestTiles(tiles) => {
@@ -258,11 +331,25 @@ impl CanvasView {
                     shell::with(|s| s.want(id, tiles));
                 }
                 Effect::Redraw => self.ivars().dirty.set(true),
-                _ => {}
+                other => later.push(other),
             }
         }
         drop(st);
         self.pause(false);
+        for e in later {
+            match e {
+                Effect::WakeAfter(d) => wake_after(d),
+                Effect::Quit => NSApplication::sharedApplication(self.mtm()).terminate(None),
+                Effect::ToggleFullscreen => {
+                    if let Some(w) = self.window() {
+                        w.toggleFullScreen(None);
+                    }
+                }
+                Effect::OpenDocument(path) => crate::app::open_path(path),
+                Effect::SourceConfig => crate::config::reload(),
+                Effect::RequestTiles(_) | Effect::Redraw => {}
+            }
+        }
     }
 
     fn frame(&self, timestamp: f64) {
@@ -342,7 +429,10 @@ impl CanvasView {
             }
         };
         let view = surface_tex.texture.create_view(&Default::default());
-        let clear = DEFAULT_BG.map(srgb_to_linear);
+        let clear = linear(st.app.config.color("default-bg"));
+        let (over, text) = self.ui(&mut st, &frame, &gpu);
+        let text_quads: Vec<TextQuad> =
+            text.iter().map(|(t, dest, color)| TextQuad { texture: t, dest: *dest, color: *color }).collect();
         let (missing, blank) = shell::with(|s| {
             let c = compose(&frame, &s.cache);
             for (k, _) in &c.tiles {
@@ -354,8 +444,9 @@ impl CanvasView {
                 .iter()
                 .filter_map(|(k, dest)| s.cache.peek(k).map(|texture| PageQuad { texture, dest: *dest }))
                 .collect();
-            let scene = Scene { under: &under, tiles: &tiles, ..Default::default() };
-            gpu.draw(&view, (px.0 as f32, px.1 as f32), [clear[0], clear[1], clear[2], 1.0], &scene);
+            let scene = Scene { under: &under, tiles: &tiles, over: &over, text: &text_quads };
+            let clear = [clear[0] as f64, clear[1] as f64, clear[2] as f64, 1.0];
+            gpu.draw(&view, (px.0 as f32, px.1 as f32), clear, &scene);
             (c.missing, c.blank_pages > 0)
         });
         gpu.queue.present(surface_tex);
@@ -365,6 +456,44 @@ impl CanvasView {
             shell::with(|s| s.want(id, wanted));
         }
         blank
+    }
+
+    /// The frame's UI items as device-px rects and text quads.
+    #[allow(clippy::type_complexity)]
+    fn ui(
+        &self,
+        st: &mut CanvasState,
+        frame: &quire_core::Frame,
+        gpu: &Gpu,
+    ) -> (Vec<(RectF, [f32; 4])>, Vec<(std::rc::Rc<quire_gpu::PageTexture>, RectF, [f32; 4])>) {
+        let s = frame.scale;
+        let raster = st.text.get_or_insert_with(|| TextRaster::new(st.app.config.str("font")));
+        raster.set_font(st.app.config.str("font"));
+        let mut rects = Vec::new();
+        let mut text = Vec::new();
+        for item in &frame.ui {
+            match item {
+                Item::Rect { rect, color } => rects.push((device(*rect, s), linear(*color))),
+                Item::Text { x, y, h, text: t, color, align } => {
+                    let Some((tex, (w, th))) = raster.run(gpu, t, s, *h) else { continue };
+                    let left = match align {
+                        Align::Left => *x,
+                        Align::Right => *x - raster.width(t),
+                    };
+                    let dest = device([left, *y + (*h - th) / 2.0, w, th], s);
+                    // Keep the texture's exact pixel size so glyphs are not resampled.
+                    let dest = RectF { w: tex.size.0 as f32, h: tex.size.1 as f32, ..dest };
+                    text.push((tex, dest, linear(*color)));
+                }
+                Item::Caret { x, y, h, before, color } => {
+                    let cx = *x + raster.width(before);
+                    let ch = (*h * 0.7).round();
+                    rects.push((device([cx, *y + (*h - ch) / 2.0, 1.0 / s * 2.0, ch], s), linear(*color)));
+                }
+            }
+        }
+        raster.end_frame();
+        (rects, text)
     }
 
     /// The window is closing: stop drawing, release the surface and the document's tiles.
