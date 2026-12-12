@@ -14,6 +14,7 @@ pub static COMMANDS: &[(&str, CommandFn, &str)] = &[
     ("bdelete", cmd_bdelete, "bdelete <name>: remove a bookmark"),
     ("blist", cmd_blist, "list bookmarks"),
     ("bmark", cmd_bmark, "bmark <name>: bookmark this spot"),
+    ("export_highlights", cmd_export_highlights, "write this document's highlights as Markdown"),
     ("focus_inputbar", cmd_focus_inputbar, "focus_inputbar [text]"),
     ("focus_next", cmd_focus_next, "focus the other pane"),
     ("follow", cmd_follow, "label the links on screen; type a label to follow it"),
@@ -42,6 +43,7 @@ pub static COMMANDS: &[(&str, CommandFn, &str)] = &[
     ("toggle_ruler", cmd_toggle_ruler, "reading ruler on / off"),
     ("toggle_statusbar", cmd_toggle_statusbar, "show or hide the statusbar"),
     ("unmap", cmd_unmap, "unmap [mode] <keys>"),
+    ("visual", cmd_visual, "select whole lines from the ruler; h<letter> highlights them"),
     ("zoom", cmd_zoom, "zoom <in|out|reset|PCT>"),
 ];
 
@@ -327,9 +329,18 @@ fn cmd_toggle_ruler(app: &mut App, _args: &[String], _count: Option<u32>) -> Out
     Ok(app.toggle_ruler())
 }
 
+fn cmd_export_highlights(app: &mut App, _args: &[String], _count: Option<u32>) -> Out {
+    app.export_highlights()
+}
+
+fn cmd_visual(app: &mut App, _args: &[String], _count: Option<u32>) -> Out {
+    Ok(app.start_visual())
+}
+
 fn cmd_abort(app: &mut App, _args: &[String], _count: Option<u32>) -> Out {
     app.search = None;
     app.ruler = None;
+    app.visual = None;
     app.mode = Mode::Normal;
     app.input = Default::default();
     Ok(vec![])

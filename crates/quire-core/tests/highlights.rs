@@ -65,11 +65,12 @@ fn the_selection_is_shown_while_selecting() {
 fn selecting_upward_works_too() {
     let mut app = selecting();
     keys(&mut app, "<Esc>");
-    keys(&mut app, "gr5jgr");
+    // The ruler on line 6, then select up to line 4.
+    keys(&mut app, "gr5j");
     keys(&mut app, "v");
     keys(&mut app, "kk");
     let fx = keys(&mut app, "ha");
-    assert!(fx.iter().any(|e| matches!(e, Effect::SaveHighlight(h) if h.start == 50 && h.len == 140)), "{fx:?}");
+    assert!(fx.iter().any(|e| matches!(e, Effect::SaveHighlight(h) if h.start == 150 && h.len == 140)), "{fx:?}");
 }
 
 #[test]

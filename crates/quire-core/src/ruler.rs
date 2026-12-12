@@ -33,6 +33,7 @@ impl App {
 
     pub(crate) fn lines_arrived(&mut self, doc: DocId, page: PageIndex, lines: Vec<TextLine>, fx: &mut Vec<Effect>) {
         self.lines.insert((doc, page), lines);
+        self.lines_requested.remove(&(doc, page));
         self.ruler_arrived(doc, page, fx);
     }
 
@@ -61,6 +62,7 @@ impl App {
             }
         };
         self.ruler = Some(Ruler { doc, page: want, line, waiting: None });
+        self.anchor_visual();
         self.ruler_into_view(i);
     }
 

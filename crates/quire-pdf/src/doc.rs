@@ -166,11 +166,19 @@ impl PdfDoc {
         };
         unsafe { all.selectionsByLine() }
             .iter()
-            .map(|line| quire_core::TextLine {
-                rect: Self::to_display(&page, unsafe { line.boundsForPage(&page) }),
-                start: 0,
-                len: 0,
-                text: String::new(),
+            .map(|line| {
+                // SAFETY: plain getters on a line selection of this page.
+                let range = if unsafe { line.numberOfTextRangesOnPage(&page) } > 0 {
+                    unsafe { line.rangeAtIndex_onPage(0, &page) }
+                } else {
+                    objc2_foundation::NSRange::new(0, 0)
+                };
+                quire_core::TextLine {
+                    rect: Self::to_display(&page, unsafe { line.boundsForPage(&page) }),
+                    start: range.location as u32,
+                    len: range.length as u32,
+                    text: unsafe { line.string() }.map(|s| s.to_string()).unwrap_or_default(),
+                }
             })
             .filter(|l| l.rect.w > 0.5 && l.rect.h > 0.5)
             .collect()

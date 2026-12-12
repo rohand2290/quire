@@ -5,6 +5,7 @@
 
 pub mod app;
 pub mod commands;
+mod highlights;
 mod hints;
 mod input;
 pub mod layout;
@@ -181,8 +182,18 @@ pub struct Highlight {
 
 /// The color for highlights made with `h<letter>`.
 pub fn highlight_color(letter: char) -> [f32; 4] {
-    let _ = letter;
-    [1.0, 0.85, 0.2, 0.35]
+    // Yellow, green, blue, pink, orange, purple, by letter.
+    const PALETTE: [[f32; 3]; 6] = [
+        [0.98, 0.84, 0.18],
+        [0.45, 0.85, 0.35],
+        [0.35, 0.65, 0.98],
+        [0.98, 0.45, 0.7],
+        [0.98, 0.6, 0.2],
+        [0.7, 0.5, 0.95],
+    ];
+    let k = (letter.to_ascii_lowercase() as u32).wrapping_sub('a' as u32) as usize % PALETTE.len();
+    let [r, g, b] = PALETTE[k];
+    [r, g, b, 0.35]
 }
 
 /// Square tile edge in device pixels.
@@ -277,6 +288,8 @@ pub enum Event {
     },
     /// A document opened for the second pane (`:split <path>`).
     SplitOpened(Document),
+    /// Something the shell did for this window worked (an export was written).
+    Message(String),
     /// Something the shell did for this window failed (`:open` of a missing file).
     Error(String),
     /// The current time. The shell sends one before each key press and when a `WakeAfter`

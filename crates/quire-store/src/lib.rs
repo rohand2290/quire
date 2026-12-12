@@ -33,7 +33,16 @@ CREATE TABLE IF NOT EXISTS bookmarks (
     page INTEGER NOT NULL,
     fy REAL NOT NULL
 );
-PRAGMA user_version = 1;
+CREATE TABLE IF NOT EXISTS highlights (
+    hash TEXT NOT NULL,
+    page INTEGER NOT NULL,
+    start INTEGER NOT NULL,
+    len INTEGER NOT NULL,
+    color TEXT NOT NULL,
+    text TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS highlights_by_hash ON highlights (hash);
+PRAGMA user_version = 2;
 ";
 
 pub struct Store {
@@ -167,14 +176,28 @@ impl Store {
 
     /// Save a highlight for the file whose content hash is `hash`.
     pub fn add_highlight(&self, hash: &str, h: &quire_core::Highlight) -> Result<()> {
-        let _ = (hash, h);
+        self.db.execute(
+            "INSERT INTO highlights (hash, page, start, len, color, text) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            rusqlite::params![hash, h.page, h.start, h.len, h.color.to_string(), h.text],
+        )?;
         Ok(())
     }
 
     /// A file's highlights in page and character order.
     pub fn highlights(&self, hash: &str) -> Result<Vec<quire_core::Highlight>> {
-        let _ = hash;
-        Ok(vec![])
+        let mut q = self.db.prepare(
+            "SELECT page, start, len, color, text FROM highlights WHERE hash = ?1 ORDER BY page, start, rowid",
+        )?;
+        q.query_map([hash], |r| {
+            Ok(quire_core::Highlight {
+                page: r.get(0)?,
+                start: r.get(1)?,
+                len: r.get(2)?,
+                color: r.get::<_, String>(3)?.chars().next().unwrap_or('a'),
+                text: r.get(4)?,
+            })
+        })?
+        .collect()
     }
 
     /// Every bookmark, by name.

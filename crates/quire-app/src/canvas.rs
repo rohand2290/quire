@@ -86,6 +86,9 @@ pub struct CanvasState {
     watcher: Option<notify::RecommendedWatcher>,
     /// Documents opened for a second pane (`:split <path>`), released with the window.
     split_docs: Vec<quire_core::DocId>,
+    /// SHA-256 of the file as opened: highlights are kept by content, so they follow a moved
+    /// or renamed file.
+    hash: Option<String>,
 }
 
 pub struct CanvasIvars {
@@ -223,6 +226,7 @@ impl CanvasView {
             pdf: None,
             watcher: None,
             split_docs: Vec::new(),
+            hash: None,
         };
         let ivars = CanvasIvars {
             state: RefCell::new(state),
@@ -252,6 +256,7 @@ impl CanvasView {
             s.touch(&path, crate::store::now())?;
             s.load_state(&path)
         });
+        this.load_highlights();
         if let Some(Some(state)) = saved {
             log::info!(
                 "restoring page {} at {:.0}% ({} marks)",
@@ -445,10 +450,17 @@ impl CanvasView {
                     let lines = self.with_pdf(|pdf| pdf.lines(page)).unwrap_or_default();
                     self.send(Event::Lines { doc, page, lines });
                 }
-                Effect::RequestTiles(_)
-                | Effect::Redraw
-                | Effect::SaveHighlight(_)
-                | Effect::ExportHighlights { .. } => {}
+                Effect::SaveHighlight(h) => {
+                    let hash = self.ivars().state.borrow().hash.clone();
+                    if let Some(hash) = hash {
+                        crate::store::with(|s| s.add_highlight(&hash, &h));
+                    }
+                }
+                Effect::ExportHighlights { path, markdown } => match std::fs::write(&path, markdown) {
+                    Ok(()) => self.send(Event::Message(format!("highlights written to {}", path.display()))),
+                    Err(e) => self.send(Event::Error(format!("{}: {e}", path.display()))),
+                },
+                Effect::RequestTiles(_) | Effect::Redraw => {}
             }
         }
     }
@@ -669,7 +681,29 @@ impl CanvasView {
         };
         self.send(Event::DocReloaded { old, doc: quire_core::Document { id: new, path, pages } });
         shell::with(|s| s.close_doc(old));
+        // Highlights belong to the file's content: a rebuilt file brings its own.
+        self.load_highlights();
         Ok(())
+    }
+
+    /// Hash the file and send its saved highlights.
+    fn load_highlights(&self) {
+        let (path, doc) = {
+            let st = self.ivars().state.borrow();
+            (st.path.clone(), st.doc)
+        };
+        let hash = match std::fs::read(&path) {
+            Ok(bytes) => {
+                use sha2::Digest;
+                sha2::Sha256::digest(&bytes).iter().map(|b| format!("{b:02x}")).collect::<String>()
+            }
+            Err(e) => return log::warn!("cannot hash {}: {e}", path.display()),
+        };
+        let list = crate::store::with(|s| s.highlights(&hash)).unwrap_or_default();
+        self.ivars().state.borrow_mut().hash = Some(hash);
+        if !list.is_empty() {
+            self.send(Event::Highlights { doc, list });
+        }
     }
 
     /// Remember this document's place, zoom and marks.

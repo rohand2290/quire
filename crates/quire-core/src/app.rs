@@ -113,6 +113,9 @@ pub struct App {
     pub(crate) ruler: Option<crate::ruler::Ruler>,
     /// Text lines per (document, page), read on demand for the ruler.
     pub(crate) lines: std::collections::HashMap<(DocId, crate::PageIndex), Vec<crate::TextLine>>,
+    pub(crate) lines_requested: HashSet<(DocId, crate::PageIndex)>,
+    pub(crate) highlights: std::collections::HashMap<DocId, Vec<crate::Highlight>>,
+    pub(crate) visual: Option<crate::highlights::Visual>,
 }
 
 /// A spot on a page, as fractions of the page's width and height, used to keep the reader's
@@ -166,6 +169,9 @@ impl App {
             panes: Vec::new(),
             ruler: None,
             lines: Default::default(),
+            lines_requested: Default::default(),
+            highlights: Default::default(),
+            visual: None,
         }
     }
 
@@ -330,7 +336,8 @@ impl App {
             Event::RestoreState(s) => self.restore_state(s, &mut fx),
             Event::SplitOpened(doc) => self.split_opened(doc),
             Event::Lines { doc, page, lines } => self.lines_arrived(doc, page, lines, &mut fx),
-            Event::Highlights { .. } => {}
+            Event::Highlights { doc, list } => self.highlights_arrived(doc, list),
+            Event::Message(m) => self.notify(m, false, &mut fx),
             Event::Bookmarks(list) => self.bookmarks_arrived(list, &mut fx),
             Event::Files { recent, folder } => self.files_arrived(recent, folder, &mut fx),
             Event::TextBounds { doc, bounds } => {
@@ -362,6 +369,7 @@ impl App {
                 }
             }
         }
+        fx.extend(self.want_highlight_lines());
         if let Some(i) = self.focused_index() {
             let mut wanted = self.plan(i).0;
             let mut seen: HashSet<TileKey> = wanted.iter().copied().collect();
@@ -391,9 +399,19 @@ impl App {
             return;
         }
         if let Some(a) = self.awaiting.take() {
-            if let Err(e) = self.finish_await(a, k) {
+            if let Err(e) = self.finish_await(a, k, fx) {
                 self.notify_error(e, fx);
             }
+            return;
+        }
+        // `h` in a line selection takes a color letter instead of scrolling.
+        if self.visual.is_some()
+            && k.key == quire_input::Key::Char('h')
+            && !k.mods.ctrl
+            && !k.mods.cmd
+            && !self.matcher.is_pending()
+        {
+            self.awaiting = Some(crate::nav::Await::Highlight);
             return;
         }
         let looked = self.matcher.feed(self.config.keymap(quire_input::Mode::Normal), k);
@@ -545,7 +563,8 @@ impl App {
     }
 
     fn ui(&self) -> Vec<quire_ui::Item> {
-        let mut out = self.ruler_items();
+        let mut out = self.highlight_items();
+        out.extend(self.ruler_items());
         out.extend(self.divider_items());
         out.extend(self.search_items());
         out.extend(self.hint_items());

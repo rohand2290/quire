@@ -11,6 +11,8 @@ pub enum Await {
     MarkAdd,
     /// `'`: go to the mark named by the next key (`'` again: before the last jump).
     MarkEvaluate,
+    /// `h` in a line selection: the highlight color letter.
+    Highlight,
 }
 
 impl Await {
@@ -19,6 +21,7 @@ impl Await {
         match self {
             Await::MarkAdd => "m",
             Await::MarkEvaluate => "'",
+            Await::Highlight => "h",
         }
     }
 }
@@ -61,6 +64,8 @@ impl App {
         self.hints = None;
         self.outlines.remove(&old);
         self.lines.retain(|(d, _), _| *d != old);
+        self.lines_requested.retain(|(d, _)| *d != old);
+        self.visual = None;
         self.ruler = None;
         for (i, p) in kept {
             self.views[i].doc = new;
@@ -110,11 +115,17 @@ impl App {
     }
 
     /// Handle the key a `m` or `'` was waiting for.
-    pub(crate) fn finish_await(&mut self, a: Await, k: KeyPress) -> Result<(), String> {
+    pub(crate) fn finish_await(&mut self, a: Await, k: KeyPress, fx: &mut Vec<crate::Effect>) -> Result<(), String> {
         let (Key::Char(c), false, false) = (k.key, k.mods.ctrl, k.mods.cmd) else { return Ok(()) };
         let Some(i) = self.focused_index() else { return Ok(()) };
         let doc = self.views[i].doc;
         match a {
+            Await::Highlight => {
+                if !c.is_ascii_alphabetic() {
+                    return Err(format!("highlight colors are letters, not {c:?}"));
+                }
+                fx.extend(self.save_highlight(c));
+            }
             Await::MarkAdd => {
                 if !c.is_ascii_alphanumeric() {
                     return Err(format!("marks are letters and digits, not {c:?}"));
