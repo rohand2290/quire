@@ -1,5 +1,22 @@
 # Changelog
 
+## M3 daily driver (v0.0.0-m3)
+
+- Recolor shader: plain mode maps luminance from the ink color to the paper color with a
+  gamma curve; keep-hue mode remaps OKLab lightness and keeps the hue of colored content.
+  `Ctrl-r` or `recolor` toggles it; the statusbar shows `[R]` while it is on.
+- Four built-in themes (gruvbox-dark, nord, paper, solarized-light) with `:theme <name>` and
+  Tab completion; `include themes/<name>` falls back to the built-in when no file exists.
+- Golden-image tests for plain and keep-hue on three fixtures (text, color plots, scan).
+- Two-page mode (`d`): rows of two, centered, as tall as their tallest page; `J`/`K` move by
+  row, fit width fits the row, and `first-page-alone` sets the cover on its own row.
+- Rotation (`r`, `<n>r`): the layout and fitting use the turned page while tiles stay
+  upright, so turning never re-renders; compose and the GPU turn each tile into place.
+- Fit text width (`zw`, `adjust text`, `adjust-open text`): PDFKit measures the text on the
+  two pages either side of the view; the view fits that width with a 10 px margin, keeps
+  the text's left edge lined up while scrolling and resizing, and falls back to fit width
+  with a message on pages without text.
+
 ## M2 zathura-style UI (v0.0.0-m2)
 
 - Keys: a keymap trie per mode with counts (`3j`, `12G`) and a 1-second timeout for an

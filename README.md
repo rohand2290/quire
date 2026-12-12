@@ -6,7 +6,7 @@ sioyek-style tools for papers and problem sets. PDFKit does the PDF work, AppKit
 
 The design and build plan lives in `Rust PDF reader for macOS design and build plan.md`.
 
-## Status: M2 (zathura-style UI)
+## Status: M3 (daily driver)
 
 - Opens a PDF from the command line, Finder (Open With, double-click), `open -a`, the Dock,
   File > Open (Cmd-O) or `:open`. Closing a window releases its document and tiles.
@@ -18,8 +18,15 @@ The design and build plan lives in `Rust PDF reader for macOS design and build p
 - `~/.config/quire/quirerc` (or `$XDG_CONFIG_HOME/quire/quirerc`) sets options, colors and
   key bindings, and is re-read within a second whenever it or a file it includes changes.
   Bad lines are skipped and reported in the inputbar with their line number.
+- Recoloring on the GPU (`Ctrl-r`): ink and paper become two theme colors, either as plain
+  lightness or keeping the hue of colored figures (`recolor-keephue`). Four built-in themes
+  (`:theme gruvbox-dark|nord|paper|solarized-light`, or `include themes/<name>` in the rc).
+- Two-page mode (`d`), optionally with the first page alone like a book's cover.
+- Rotation in 90° steps (`r`); tiles stay upright in the cache and turn on the GPU.
+- Fit text width (`zw`): PDFKit measures the text on the pages around the view, and the
+  view crops the margins and lines up with the text's left edge.
 
-Not yet: search, link hints, outline, marks (M4); recoloring and themes (M3).
+Not yet: search, link hints, outline, marks (M4).
 
 ## Keys
 
@@ -35,7 +42,10 @@ A count before a key repeats it, or for `G` picks the page.
 | `gg` `G`, `Home` `End`, `<n>G` | First / last page, page n |
 | `H` `L` | Top / bottom of the current page |
 | `+` `-` `=` | Zoom in / out (`zoom-step` %) / 100 % |
-| `a` `s` | Fit page / fit width |
+| `a` `s` `zw` | Fit page / fit width / fit text width |
+| `d` | Two-page mode on / off |
+| `r`, `<n>r` | Rotate 90° clockwise, n times |
+| `Ctrl-r` | Recolor on / off |
 | `Ctrl-n` | Toggle the statusbar |
 | `F11`, `Ctrl-Cmd-F` | Full screen |
 | `:` | Command line |
@@ -56,7 +66,7 @@ Typed after `:`, and usable as the target of any `map` line.
 | Command | Does |
 | --- | --- |
 | `abort` | Clear pending keys and messages |
-| `adjust width\|page\|none` | Fit mode |
+| `adjust width\|page\|text\|none` | Fit mode |
 | `focus_inputbar [text]` | Open the inputbar with `text` typed |
 | `fullscreen` | Toggle full screen |
 | `goto top\|bottom` | First / last page; with a count, that page |
@@ -65,9 +75,13 @@ Typed after `:`, and usable as the target of any `map` line.
 | `open <path>` | Open a PDF in a new window (`~` expands) |
 | `page <n>` | Go to page n |
 | `quit`, `q` | Quit |
+| `recolor` | Recolor on / off |
+| `rotate` | Rotate 90° clockwise; with a count, that many times |
 | `scroll down\|up\|left\|right\|half-down\|half-up\|full-down\|full-up\|page-top\|page-bottom` | Scroll |
 | `set <option> <value>` | Change an option for this session |
 | `source` | Read the rc again |
+| `theme <name>` | Apply a theme: built-in, or a file in `~/.config/quire/themes/` |
+| `toggle_page_mode` | Two-page mode on / off |
 | `toggle_statusbar` | Show or hide the statusbar |
 | `zoom in\|out\|reset\|<percent>` | Zoom |
 
@@ -94,14 +108,16 @@ Set with `set <option> <value>` in the rc or at `:`. Colors are `#rrggbb`, `#rrg
 | `scroll-step` | int 1..10000 | `40` | Points per j/k |
 | `zoom-step` | int 1..100 | `10` | Percent per zoom in/out |
 | `keymap-timeout` | int 0..10000 | `1000` | ms before an ambiguous key prefix fires |
+| `adjust-open` | `none`\|`width`\|`page`\|`text` | `width` | Fit mode for new documents |
 | `statusbar-visible` | bool | `true` | Show the statusbar |
+| `first-page-alone` | bool | `false` | In two-page mode, page 1 sits alone |
 | `n-completion-items` | int 1..100 | `15` | Completion list height in lines |
-| `recolor` | bool | `false` | Recolor pages (M3) |
-| `recolor-darkcolor` | color | `#ebdbb2` | Ink becomes this (M3) |
-| `recolor-lightcolor` | color | `#1d2021` | Paper becomes this (M3) |
-| `recolor-keephue` | bool | `false` | Keep hue of colored content (M3) |
+| `recolor` | bool | `false` | Recolor pages |
+| `recolor-darkcolor` | color | `#ebdbb2` | Ink becomes this |
+| `recolor-lightcolor` | color | `#1d2021` | Paper becomes this |
+| `recolor-keephue` | bool | `false` | Keep hue of colored content |
 | `recolor-images` | bool | `false` | Also recolor raster images (M5) |
-| `recolor-gamma` | number 0.1..10.0 | `1.0` | Lightness curve (M3) |
+| `recolor-gamma` | number 0.1..10.0 | `1.0` | Lightness curve |
 | `render-threads` | int 1..32 | `3` | Render worker count (at launch) |
 | `cache-size` | int 64..65536 | `512` | Tile cache in MB (at launch) |
 | `reload-debounce` | int 0..10000 | `150` | ms of quiet before auto-reload (M4) |
