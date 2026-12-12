@@ -5,5 +5,5 @@ version.workspace = true
 license.workspace = true
 
 [dependencies]
-quire-core = { path = "../quire-core" }
+quire-core.workspace = true
 rusqlite.workspace = true

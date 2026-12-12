@@ -310,9 +310,9 @@ fn cursor_moves_and_inserts_mid_line() {
 }
 
 #[test]
-fn o_opens_the_inputbar_with_open_typed() {
+fn shift_o_opens_the_inputbar_with_open_typed() {
     let mut app = app();
-    keys(&mut app, "o");
+    keys(&mut app, "O");
     assert_eq!(app.input_text(), Some(":open "));
     let fx = keys(&mut app, "~/b.pdf<CR>");
     assert!(fx.contains(&Effect::OpenDocument("/home/r/b.pdf".into())), "{fx:?}");

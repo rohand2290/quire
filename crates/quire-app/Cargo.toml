@@ -20,6 +20,7 @@ env_logger.workspace = true
 quire-pdf.workspace = true
 quire-gpu.workspace = true
 quire-render.workspace = true
+quire-store.workspace = true
 dispatch2.workspace = true
 objc2-quartz-core.workspace = true
 objc2.workspace = true

@@ -11,6 +11,9 @@ pub type CommandFn = fn(&mut App, args: &[String], count: Option<u32>) -> Result
 pub static COMMANDS: &[(&str, CommandFn, &str)] = &[
     ("abort", cmd_abort, "abort: clear pending keys and messages"),
     ("adjust", cmd_adjust, "adjust <width|page|text|none>"),
+    ("bdelete", cmd_bdelete, "bdelete <name>: remove a bookmark"),
+    ("blist", cmd_blist, "list bookmarks"),
+    ("bmark", cmd_bmark, "bmark <name>: bookmark this spot"),
     ("focus_inputbar", cmd_focus_inputbar, "focus_inputbar [text]"),
     ("follow", cmd_follow, "label the links on screen; type a label to follow it"),
     ("fullscreen", cmd_fullscreen, "toggle full screen"),
@@ -21,6 +24,7 @@ pub static COMMANDS: &[(&str, CommandFn, &str)] = &[
     ("mark_evaluate", cmd_mark_evaluate, "go to the mark named by the next key"),
     ("navigate", cmd_navigate, "navigate <next|previous> page"),
     ("open", cmd_open, "open <path>"),
+    ("open_recent", cmd_open_recent, "pick a recent file or a PDF in this folder"),
     ("page", cmd_page, "page <n>"),
     ("quit", cmd_quit, "quit"),
     ("recolor", cmd_recolor, "toggle page recoloring"),
@@ -281,6 +285,25 @@ fn cmd_toggle_index(app: &mut App, _args: &[String], _count: Option<u32>) -> Out
     let mut fx = vec![];
     app.show_outline(&mut fx);
     Ok(fx)
+}
+
+fn cmd_bmark(app: &mut App, args: &[String], _count: Option<u32>) -> Out {
+    Ok(vec![app.bookmark_here(&args.join(" "))?])
+}
+
+fn cmd_blist(_app: &mut App, _args: &[String], _count: Option<u32>) -> Out {
+    Ok(vec![Effect::ListBookmarks])
+}
+
+fn cmd_bdelete(_app: &mut App, args: &[String], _count: Option<u32>) -> Out {
+    if args.is_empty() {
+        return Err("bdelete: which bookmark?".into());
+    }
+    Ok(vec![Effect::DeleteBookmark { name: args.join(" ") }])
+}
+
+fn cmd_open_recent(app: &mut App, _args: &[String], _count: Option<u32>) -> Out {
+    Ok(vec![app.list_files()])
 }
 
 fn cmd_abort(app: &mut App, _args: &[String], _count: Option<u32>) -> Out {

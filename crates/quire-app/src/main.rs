@@ -14,6 +14,8 @@ mod shell;
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 mod stats;
 #[cfg(target_os = "macos")]
+mod store;
+#[cfg(target_os = "macos")]
 mod text;
 #[cfg(target_os = "macos")]
 mod watch;
@@ -96,6 +98,13 @@ mod app {
                 }
             }
 
+            #[unsafe(method(applicationWillTerminate:))]
+            fn will_terminate(&self, _n: &NSNotification) {
+                for (_, canvas) in self.ivars().windows.borrow().iter() {
+                    canvas.save_state();
+                }
+            }
+
             #[unsafe(method(applicationShouldTerminateAfterLastWindowClosed:))]
             fn quit_after_last(&self, _app: &NSApplication) -> bool {
                 true
@@ -143,16 +152,16 @@ mod app {
         }
 
         fn open_path(&self, path: PathBuf) {
-            if let Err(msg) = self.try_open(path) {
+            if let Err(msg) = self.try_open(path).map(drop) {
                 show_error(self.mtm(), &msg);
             }
         }
 
-        fn try_open(&self, path: PathBuf) -> Result<(), String> {
+        fn try_open(&self, path: PathBuf) -> Result<Retained<CanvasView>, String> {
             let (window, canvas) = crate::window::make_document_window(self.mtm(), &path)?;
             window.setDelegate(Some(ProtocolObject::from_ref(self)));
-            self.ivars().windows.borrow_mut().push((window, canvas));
-            Ok(())
+            self.ivars().windows.borrow_mut().push((window, canvas.clone()));
+            Ok(canvas)
         }
     }
 
@@ -162,10 +171,23 @@ mod app {
 
     /// Open a document in a new window (`:open`). Errors go back to the asking window.
     pub fn open_path_from(path: PathBuf, asking: &CanvasView) {
+        open_path_at(path, None, asking);
+    }
+
+    /// Open a document in a new window, at `at` when given (a bookmark) instead of its saved
+    /// place.
+    pub fn open_path_at(path: PathBuf, at: Option<quire_core::Pos>, asking: &CanvasView) {
         let Some(d) = DELEGATE.with(|d| d.borrow().clone()) else { return };
-        if let Err(msg) = d.try_open(path) {
-            log::error!("{msg}");
-            asking.send(quire_core::Event::Error(msg));
+        match d.try_open(path) {
+            Ok(canvas) => {
+                if let Some(p) = at {
+                    canvas.restore_at(p);
+                }
+            }
+            Err(msg) => {
+                log::error!("{msg}");
+                asking.send(quire_core::Event::Error(msg));
+            }
         }
     }
 

@@ -952,6 +952,7 @@ dependencies = [
  "quire-input",
  "quire-pdf",
  "quire-render",
+ "quire-store",
  "quire-ui",
  "raw-window-handle",
  "wgpu",

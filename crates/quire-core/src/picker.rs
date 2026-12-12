@@ -10,6 +10,10 @@ use crate::{App, Effect, OutlineItem, PageIndex};
 pub enum PickAction {
     /// A spot in the open document: page and displayed points from its top.
     Goto { page: PageIndex, y: f32 },
+    /// A saved position in the open document.
+    Here(crate::Pos),
+    /// Open (or switch to) a file, at a spot when one is known.
+    Open { path: std::path::PathBuf, at: Option<crate::Pos> },
 }
 
 #[derive(Clone, Debug)]
@@ -88,7 +92,7 @@ impl App {
     }
 
     /// A key while the picker is open.
-    pub(crate) fn picker_key(&mut self, k: KeyPress) {
+    pub(crate) fn picker_key(&mut self, k: KeyPress, fx: &mut Vec<Effect>) {
         let Some(p) = self.picker.as_mut() else { return };
         let n = p.shown.len().max(1);
         let m = k.mods;
@@ -99,7 +103,7 @@ impl App {
                 let action = p.shown.get(p.selected).map(|&i| p.items[i].action.clone());
                 self.picker = None;
                 if let Some(a) = action {
-                    self.pick(a);
+                    self.pick(a, fx);
                 }
             }
             Key::Up => p.selected = (p.selected + n - 1) % n,
@@ -127,7 +131,7 @@ impl App {
         }
     }
 
-    fn pick(&mut self, action: PickAction) {
+    fn pick(&mut self, action: PickAction, fx: &mut Vec<Effect>) {
         let Some(i) = self.focused_index() else { return };
         match action {
             PickAction::Goto { page, y } => {
@@ -136,6 +140,11 @@ impl App {
                 self.views[i].scroll.1 = r[1];
                 self.clamp(i);
             }
+            PickAction::Here(p) => {
+                self.push_jump(i);
+                self.go_pos(i, p);
+            }
+            PickAction::Open { path, at } => fx.push(Effect::OpenDocumentAt { path, at }),
         }
     }
 

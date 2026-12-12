@@ -1,5 +1,3 @@
-use quire_core::{Fit, Pos};
-
 use super::*;
 
 fn state(page: u32) -> DocState {

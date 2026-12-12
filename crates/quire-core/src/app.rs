@@ -197,11 +197,6 @@ impl App {
         self.picker.as_ref().map(|p| (p.line(), p.rows(), p.selected))
     }
 
-    /// The focused document's path and what to remember about it.
-    pub fn doc_state(&self) -> Option<(PathBuf, crate::DocState)> {
-        None
-    }
-
     /// Marks set in the focused document, by letter.
     pub fn marks(&self) -> Vec<(char, crate::Pos)> {
         let Some(v) = self.focused_view() else { return vec![] };
@@ -299,7 +294,9 @@ impl App {
             Event::SearchResults { doc, query, hits } => self.search_results(doc, &query, hits, &mut fx),
             Event::Links { doc, links } => self.links_arrived(doc, links, &mut fx),
             Event::Outline { doc, items } => self.outline_arrived(doc, items, &mut fx),
-            Event::RestoreState(_) | Event::Bookmarks(_) | Event::Files { .. } => {}
+            Event::RestoreState(s) => self.restore_state(s, &mut fx),
+            Event::Bookmarks(list) => self.bookmarks_arrived(list, &mut fx),
+            Event::Files { recent, folder } => self.files_arrived(recent, folder, &mut fx),
             Event::TextBounds { doc, bounds } => {
                 for (p, b) in bounds {
                     self.text_bounds.insert((doc, p), b);
@@ -345,7 +342,7 @@ impl App {
             return;
         }
         if self.picker.is_some() {
-            self.picker_key(k);
+            self.picker_key(k, fx);
             return;
         }
         if self.hints.is_some() {

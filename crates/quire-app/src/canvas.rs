@@ -243,7 +243,21 @@ impl CanvasView {
         // Request the first tiles before setting up the GPU, so the workers' first (cold)
         // PDFKit render overlaps surface and device creation.
         this.send_resize();
+        let path = doc.path.clone();
         this.send(Event::DocOpened(doc));
+        let saved = crate::store::with(|s| {
+            s.touch(&path, crate::store::now())?;
+            s.load_state(&path)
+        });
+        if let Some(Some(state)) = saved {
+            log::info!(
+                "restoring page {} at {:.0}% ({} marks)",
+                state.pos.page + 1,
+                state.zoom * 100.0,
+                state.marks.len()
+            );
+            this.send(Event::RestoreState(state));
+        }
         if !errors.is_empty() {
             let config = this.ivars().state.borrow().app.config.clone();
             this.send(Event::Tick(Instant::now()));
@@ -388,13 +402,25 @@ impl CanvasView {
                     let items = self.with_pdf(|pdf| pdf.outline()).unwrap_or_default();
                     self.send(Event::Outline { doc, items });
                 }
-                Effect::OpenDocumentAt { path, .. } => crate::app::open_path_from(path, self),
-                Effect::RequestTiles(_)
-                | Effect::Redraw
-                | Effect::SaveBookmark(_)
-                | Effect::DeleteBookmark { .. }
-                | Effect::ListBookmarks
-                | Effect::ListFiles { .. } => {}
+                Effect::OpenDocumentAt { path, at } => crate::app::open_path_at(path, at, self),
+                Effect::SaveBookmark(b) => {
+                    crate::store::with(|s| s.add_bookmark(&b));
+                }
+                Effect::DeleteBookmark { name } => {
+                    if crate::store::with(|s| s.delete_bookmark(&name)) == Some(false) {
+                        self.send(Event::Error(format!("no bookmark named {name}")));
+                    }
+                }
+                Effect::ListBookmarks => {
+                    let list = crate::store::with(|s| s.bookmarks()).unwrap_or_default();
+                    self.send(Event::Bookmarks(list));
+                }
+                Effect::ListFiles { dir } => {
+                    let recent = crate::store::with(|s| s.recent(50)).unwrap_or_default();
+                    let recent = recent.into_iter().filter(|p| p.is_file()).collect();
+                    self.send(Event::Files { recent, folder: dir.map(|d| pdfs_in(&d)).unwrap_or_default() });
+                }
+                Effect::RequestTiles(_) | Effect::Redraw => {}
             }
         }
     }
@@ -613,8 +639,22 @@ impl CanvasView {
         Ok(())
     }
 
+    /// Remember this document's place, zoom and marks.
+    pub fn save_state(&self) {
+        let Some((path, state)) = self.ivars().state.borrow().app.doc_state() else { return };
+        crate::store::with(|s| s.save_state(&path, &state, crate::store::now()));
+    }
+
+    /// Go to `pos` (a bookmark) instead of the saved place, keeping the saved zoom.
+    pub fn restore_at(&self, pos: quire_core::Pos) {
+        let Some((_, mut state)) = self.ivars().state.borrow().app.doc_state() else { return };
+        state.pos = pos;
+        self.send(Event::RestoreState(state));
+    }
+
     /// The window is closing: stop drawing, release the surface and the document's tiles.
     pub fn close(&self) {
+        self.save_state();
         if let Some(l) = self.ivars().link.get() {
             l.invalidate();
         }
@@ -640,4 +680,15 @@ fn open_url(url: &str) {
         return log::warn!("bad link: {url}");
     };
     objc2_app_kit::NSWorkspace::sharedWorkspace().openURL(&u);
+}
+
+/// The PDFs directly in `dir`, by name.
+fn pdfs_in(dir: &std::path::Path) -> Vec<std::path::PathBuf> {
+    let Ok(entries) = std::fs::read_dir(dir) else { return vec![] };
+    let mut out: Vec<_> = entries
+        .filter_map(|e| e.ok().map(|e| e.path()))
+        .filter(|p| p.extension().is_some_and(|x| x.eq_ignore_ascii_case("pdf")) && p.is_file())
+        .collect();
+    out.sort();
+    out
 }

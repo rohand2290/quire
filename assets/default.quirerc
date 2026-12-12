@@ -58,6 +58,7 @@ map f           follow
 map <Tab>       toggle_index
 map n           search forward
 map N           search backward
-map o           focus_inputbar ":open "
+map o           open_recent
+map O           focus_inputbar ":open "
 map <Esc>       abort
 map q           quit
