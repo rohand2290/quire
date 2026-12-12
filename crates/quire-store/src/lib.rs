@@ -165,6 +165,18 @@ impl Store {
         Ok(self.db.execute("DELETE FROM bookmarks WHERE name = ?1", [name])? > 0)
     }
 
+    /// Save a highlight for the file whose content hash is `hash`.
+    pub fn add_highlight(&self, hash: &str, h: &quire_core::Highlight) -> Result<()> {
+        let _ = (hash, h);
+        Ok(())
+    }
+
+    /// A file's highlights in page and character order.
+    pub fn highlights(&self, hash: &str) -> Result<Vec<quire_core::Highlight>> {
+        let _ = hash;
+        Ok(vec![])
+    }
+
     /// Every bookmark, by name.
     pub fn bookmarks(&self) -> Result<Vec<Bookmark>> {
         let mut q = self.db.prepare("SELECT name, path, page, fy FROM bookmarks ORDER BY name")?;

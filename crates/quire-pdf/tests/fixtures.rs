@@ -225,9 +225,13 @@ fn lines_are_text_line_boxes_in_reading_order() {
     let lines = doc.lines(0);
     assert!(lines.len() > 30, "{}", lines.len());
     // The title line comes first and is near the top.
-    assert!(lines[0].y < 150.0, "{:?}", lines[0]);
+    assert!(lines[0].rect.y < 150.0, "{:?}", lines[0]);
     for l in &lines {
-        assert!(l.h > 3.0 && l.h < 40.0 && l.w > 0.0, "{l:?}");
+        assert!(l.rect.h > 3.0 && l.rect.h < 40.0 && l.rect.w > 0.0, "{l:?}");
     }
+    // Each line knows its characters and text, in order and without overlap.
+    assert!(lines[0].text.contains("Fixture"), "{:?}", lines[0]);
+    assert!(lines.iter().all(|l| l.len > 0 && !l.text.trim().is_empty()), "{:?}", &lines[..3]);
+    assert!(lines.windows(2).all(|w| w[0].start + w[0].len <= w[1].start), "{:?}", &lines[..3]);
     assert!(open("scanned-pset.pdf").lines(0).is_empty());
 }

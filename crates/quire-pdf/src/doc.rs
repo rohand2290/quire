@@ -154,7 +154,7 @@ impl PdfDoc {
     }
 
     /// The page's text lines in reading order, in displayed coordinates.
-    pub fn lines(&self, i: PageIndex) -> Vec<RectF> {
+    pub fn lines(&self, i: PageIndex) -> Vec<quire_core::TextLine> {
         let Ok(page) = self.page(i) else { return vec![] };
         // SAFETY: plain getters on a live page; the range covers exactly its characters.
         let n = unsafe { page.numberOfCharacters() };
@@ -166,8 +166,13 @@ impl PdfDoc {
         };
         unsafe { all.selectionsByLine() }
             .iter()
-            .map(|line| Self::to_display(&page, unsafe { line.boundsForPage(&page) }))
-            .filter(|r| r.w > 0.5 && r.h > 0.5)
+            .map(|line| quire_core::TextLine {
+                rect: Self::to_display(&page, unsafe { line.boundsForPage(&page) }),
+                start: 0,
+                len: 0,
+                text: String::new(),
+            })
+            .filter(|l| l.rect.w > 0.5 && l.rect.h > 0.5)
             .collect()
     }
 

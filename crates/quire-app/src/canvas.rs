@@ -445,7 +445,10 @@ impl CanvasView {
                     let lines = self.with_pdf(|pdf| pdf.lines(page)).unwrap_or_default();
                     self.send(Event::Lines { doc, page, lines });
                 }
-                Effect::RequestTiles(_) | Effect::Redraw => {}
+                Effect::RequestTiles(_)
+                | Effect::Redraw
+                | Effect::SaveHighlight(_)
+                | Effect::ExportHighlights { .. } => {}
             }
         }
     }

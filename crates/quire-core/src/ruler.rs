@@ -1,7 +1,7 @@
 //! The reading ruler: one text line stays bright, the rest of the pane is dimmed, and the
 //! scroll keys step through lines.
 
-use crate::{App, DocId, Effect, PageIndex, RectF};
+use crate::{App, DocId, Effect, PageIndex, TextLine};
 
 #[derive(Clone, Debug)]
 pub struct Ruler {
@@ -31,7 +31,7 @@ impl App {
         fx
     }
 
-    pub(crate) fn lines_arrived(&mut self, doc: DocId, page: PageIndex, lines: Vec<RectF>, fx: &mut Vec<Effect>) {
+    pub(crate) fn lines_arrived(&mut self, doc: DocId, page: PageIndex, lines: Vec<TextLine>, fx: &mut Vec<Effect>) {
         self.lines.insert((doc, page), lines);
         self.ruler_arrived(doc, page, fx);
     }
@@ -57,7 +57,7 @@ impl App {
             None => {
                 // The first line at or below the top of the view.
                 let top = self.views[i].scroll.1;
-                (0..lines.len()).find(|&k| self.page_rect_to_doc(i, want, lines[k])[1] >= top - 0.5).unwrap_or(0)
+                (0..lines.len()).find(|&k| self.page_rect_to_doc(i, want, lines[k].rect)[1] >= top - 0.5).unwrap_or(0)
             }
         };
         self.ruler = Some(Ruler { doc, page: want, line, waiting: None });
@@ -102,7 +102,7 @@ impl App {
     /// The ruler's line in document space.
     fn ruler_line(&self, i: usize) -> Option<[f64; 4]> {
         let r = self.ruler.as_ref().filter(|r| r.waiting.is_none() && r.doc == self.views[i].doc)?;
-        let line = *self.lines.get(&(r.doc, r.page))?.get(r.line)?;
+        let line = self.lines.get(&(r.doc, r.page))?.get(r.line)?.rect;
         Some(self.page_rect_to_doc(i, r.page, line))
     }
 

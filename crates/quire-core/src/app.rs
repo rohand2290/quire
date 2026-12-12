@@ -112,7 +112,7 @@ pub struct App {
     pub(crate) panes: Vec<usize>,
     pub(crate) ruler: Option<crate::ruler::Ruler>,
     /// Text lines per (document, page), read on demand for the ruler.
-    pub(crate) lines: std::collections::HashMap<(DocId, crate::PageIndex), Vec<RectF>>,
+    pub(crate) lines: std::collections::HashMap<(DocId, crate::PageIndex), Vec<crate::TextLine>>,
 }
 
 /// A spot on a page, as fractions of the page's width and height, used to keep the reader's
@@ -330,6 +330,7 @@ impl App {
             Event::RestoreState(s) => self.restore_state(s, &mut fx),
             Event::SplitOpened(doc) => self.split_opened(doc),
             Event::Lines { doc, page, lines } => self.lines_arrived(doc, page, lines, &mut fx),
+            Event::Highlights { .. } => {}
             Event::Bookmarks(list) => self.bookmarks_arrived(list, &mut fx),
             Event::Files { recent, folder } => self.files_arrived(recent, folder, &mut fx),
             Event::TextBounds { doc, bounds } => {

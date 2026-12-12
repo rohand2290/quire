@@ -160,6 +160,31 @@ pub struct Bookmark {
     pub pos: Pos,
 }
 
+/// One line of a page's text: its box (displayed points), its characters, and their text.
+#[derive(Clone, Debug, PartialEq)]
+pub struct TextLine {
+    pub rect: RectF,
+    pub start: u32,
+    pub len: u32,
+    pub text: String,
+}
+
+/// A saved highlight: a character range on a page, in a letter's color, with its text.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Highlight {
+    pub page: PageIndex,
+    pub start: u32,
+    pub len: u32,
+    pub color: char,
+    pub text: String,
+}
+
+/// The color for highlights made with `h<letter>`.
+pub fn highlight_color(letter: char) -> [f32; 4] {
+    let _ = letter;
+    [1.0, 0.85, 0.2, 0.35]
+}
+
 /// Square tile edge in device pixels.
 pub const TILE: u32 = 1024;
 /// Scale (device px per point, times 1000) of the small whole-page placeholder rendered for
@@ -243,7 +268,12 @@ pub enum Event {
     Lines {
         doc: DocId,
         page: PageIndex,
-        lines: Vec<RectF>,
+        lines: Vec<TextLine>,
+    },
+    /// The document's saved highlights.
+    Highlights {
+        doc: DocId,
+        list: Vec<Highlight>,
     },
     /// A document opened for the second pane (`:split <path>`).
     SplitOpened(Document),
@@ -317,6 +347,12 @@ pub enum Effect {
     FindLines {
         doc: DocId,
         page: PageIndex,
+    },
+    SaveHighlight(Highlight),
+    /// Write `markdown` to `path`.
+    ExportHighlights {
+        path: std::path::PathBuf,
+        markdown: String,
     },
     /// Open a document for a second pane; answer with `Event::SplitOpened`.
     OpenSplit(std::path::PathBuf),

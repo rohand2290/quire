@@ -6,7 +6,14 @@ use quire_ui::Item;
 
 /// 40 lines per page, 14 pt tall, every 18 pt from y = 72.
 fn lines(page: u32) -> Event {
-    let lines = (0..40).map(|k| RectF { x: 72.0, y: 72.0 + 18.0 * k as f32, w: 468.0, h: 14.0 }).collect();
+    let lines = (0..40)
+        .map(|k| quire_core::TextLine {
+            rect: RectF { x: 72.0, y: 72.0 + 18.0 * k as f32, w: 468.0, h: 14.0 },
+            start: 50 * k,
+            len: 40,
+            text: String::new(),
+        })
+        .collect();
     Event::Lines { doc: 0, page, lines }
 }
 

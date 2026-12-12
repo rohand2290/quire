@@ -75,3 +75,16 @@ fn a_database_file_keeps_everything_across_opens() {
     assert_eq!(s.bookmarks().unwrap().len(), 1);
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn highlights_are_kept_by_file_hash_in_page_order() {
+    use quire_core::Highlight;
+    let s = Store::in_memory().unwrap();
+    let h = |page, start, color: char| Highlight { page, start, len: 5, color, text: format!("t{page}") };
+    s.add_highlight("abc", &h(3, 10, 'a')).unwrap();
+    s.add_highlight("abc", &h(1, 50, 'b')).unwrap();
+    s.add_highlight("abc", &h(1, 20, 'c')).unwrap();
+    s.add_highlight("other", &h(0, 0, 'a')).unwrap();
+    assert_eq!(s.highlights("abc").unwrap(), vec![h(1, 20, 'c'), h(1, 50, 'b'), h(3, 10, 'a')]);
+    assert_eq!(s.highlights("none").unwrap(), vec![]);
+}
