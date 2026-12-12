@@ -11,11 +11,19 @@ pub fn titlebar(bg: [f32; 4]) -> ([f64; 3], bool) {
     (rgb, lum < 0.18)
 }
 
-/// Paint `window`'s title bar `bg` (sRGB) and pick the matching look.
-pub fn apply(window: &objc2_app_kit::NSWindow, bg: [f32; 4]) {
+/// Paint `window`'s title bar `bg` (sRGB), pick the matching look, and show or hide the
+/// close, minimize and zoom buttons.
+pub fn apply(window: &objc2_app_kit::NSWindow, bg: [f32; 4], buttons: bool) {
     use objc2_app_kit::{
         NSAppearance, NSAppearanceCustomization, NSAppearanceNameAqua, NSAppearanceNameDarkAqua, NSColor,
+        NSWindowButton,
     };
+    // Hidden buttons leave their shortcuts (Cmd-W, Cmd-M) and the Window menu working.
+    for kind in [NSWindowButton::CloseButton, NSWindowButton::MiniaturizeButton, NSWindowButton::ZoomButton] {
+        if let Some(b) = window.standardWindowButton(kind) {
+            b.setHidden(!buttons);
+        }
+    }
     let ([r, g, b], dark) = titlebar(bg);
     window.setTitlebarAppearsTransparent(true);
     window.setBackgroundColor(Some(&NSColor::colorWithSRGBRed_green_blue_alpha(r, g, b, 1.0)));

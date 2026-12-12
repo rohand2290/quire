@@ -97,6 +97,7 @@ pub static OPTIONS: &[OptionSpec] = &[
     opt("use-page-labels", B, "true", "Use the PDF's page labels"),
     opt("selection-clipboard", Kind::Choice(&["clipboard", "none"]), "clipboard", "Where selections are copied"),
     opt("window-title-basename", B, "false", "Window title shows the file name only"),
+    opt("window-buttons-visible", B, "true", "Show the close, minimize and zoom buttons"),
     opt("default-bg", C, "#1d2021", "Canvas color"),
     opt("default-fg", C, "#ebdbb2", "Canvas text color"),
     opt("statusbar-bg", C, "#282828", "Statusbar background"),
