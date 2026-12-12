@@ -378,7 +378,7 @@ impl CanvasView {
                     let bounds = self.text_bounds(&pages);
                     self.send(Event::TextBounds { doc, bounds });
                 }
-                Effect::RequestTiles(_) | Effect::Redraw => {}
+                Effect::RequestTiles(_) | Effect::Redraw | Effect::Search { .. } => {}
             }
         }
     }

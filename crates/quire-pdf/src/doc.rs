@@ -113,6 +113,13 @@ impl PdfDoc {
         Some(Self::to_display(&page, r))
     }
 
+    /// Every match of `query` in document order, as (page, displayed rect). Smart case: a
+    /// query with no capitals ignores case.
+    pub fn find(&self, query: &str) -> Vec<(PageIndex, RectF)> {
+        let _ = query;
+        vec![]
+    }
+
     /// Render one tile of the displayed page as tightly packed RGBA, row 0 at the top.
     pub fn render_tile(&self, i: PageIndex, scale: f64, t: &TileRect) -> Result<Vec<u8>, PdfError> {
         let page = self.page(i)?;

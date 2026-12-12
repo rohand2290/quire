@@ -163,6 +163,12 @@ pub enum Event {
         doc: DocId,
         bounds: Vec<(PageIndex, Option<RectF>)>,
     },
+    /// Matches for a search the core asked for, in displayed page points, in document order.
+    SearchResults {
+        doc: DocId,
+        query: String,
+        hits: Vec<(PageIndex, RectF)>,
+    },
     /// Something the shell did for this window failed (`:open` of a missing file).
     Error(String),
     /// The current time. The shell sends one before each key press and when a `WakeAfter`
@@ -197,6 +203,11 @@ pub enum Effect {
     FindTextBounds {
         doc: DocId,
         pages: Vec<PageIndex>,
+    },
+    /// Find `query` in the document (smart case) and answer with `Event::SearchResults`.
+    Search {
+        doc: DocId,
+        query: String,
     },
     /// Read the rc file again (`:source`).
     SourceConfig,

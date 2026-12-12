@@ -158,3 +158,38 @@ fn text_bounds_are_in_displayed_coordinates_on_rotated_pages() {
 fn image_only_pages_have_no_text_bounds() {
     assert_eq!(open("scanned-pset.pdf").text_bounds(0), None);
 }
+
+#[test]
+fn find_returns_matches_in_document_order_in_displayed_coordinates() {
+    let doc = open("text-paper.pdf");
+    let hits = doc.find("Fixture Paper");
+    assert!(!hits.is_empty());
+    let (page, r) = hits[0];
+    assert_eq!(page, 0);
+    // The title is near the top of page 1, centered.
+    assert!(r.y < 150.0 && r.x > 100.0 && r.w > 40.0 && r.h > 5.0, "{r:?}");
+    let all = doc.find("lorem");
+    assert!(all.len() > 3, "{}", all.len());
+    assert!(all.windows(2).all(|w| (w[0].0, w[0].1.y) <= (w[1].0, w[1].1.y) || w[0].0 < w[1].0));
+}
+
+#[test]
+fn find_is_smart_case() {
+    let doc = open("text-paper.pdf");
+    assert!(!doc.find("fixture paper").is_empty(), "lower case ignores case");
+    assert!(doc.find("FIXTURE PAPER").is_empty(), "upper case is exact");
+}
+
+#[test]
+fn find_on_rotated_pages_stays_inside_the_displayed_page() {
+    let doc = open("rotated.pdf");
+    let hits = doc.find("Rotate");
+    assert_eq!(hits.len(), 4, "one label per page");
+    for (page, r) in hits {
+        let info = doc.page_info(page).unwrap();
+        assert!(
+            r.x >= 0.0 && r.y >= 0.0 && r.x + r.w <= info.width + 0.5 && r.y + r.h <= info.height + 0.5,
+            "{page}: {r:?}"
+        );
+    }
+}
