@@ -47,7 +47,9 @@ fn reference(rgba: &[u8], rc: &Recolor) -> Vec<u8> {
     out
 }
 
-fn gpu_render(gpu: &Gpu, w: u32, h: u32, rgba: &[u8], rc: &Recolor) -> Vec<u8> {
+/// The page drawn recolored, then again in true colors inside each `keep` rect (px), as
+/// the app does for images with `recolor-images false`.
+fn gpu_render(gpu: &Gpu, w: u32, h: u32, rgba: &[u8], rc: &Recolor, keep: &[RectF]) -> Vec<u8> {
     let target = gpu.device.create_texture(&wgpu::TextureDescriptor {
         label: Some("golden"),
         size: wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
@@ -61,13 +63,9 @@ fn gpu_render(gpu: &Gpu, w: u32, h: u32, rgba: &[u8], rc: &Recolor) -> Vec<u8> {
     });
     let view = target.create_view(&Default::default());
     let tex = PageTexture::upload(gpu, w, h, rgba);
-    let quads = [PageQuad {
-        texture: &tex,
-        dest: RectF { x: 0.0, y: 0.0, w: w as f32, h: h as f32 },
-        rotation: 0,
-        clip: None,
-        recolor: true,
-    }];
+    let dest = RectF { x: 0.0, y: 0.0, w: w as f32, h: h as f32 };
+    let mut quads = vec![PageQuad { texture: &tex, dest, rotation: 0, clip: None, recolor: true }];
+    quads.extend(keep.iter().map(|&k| PageQuad { texture: &tex, dest, rotation: 0, clip: Some(k), recolor: false }));
     gpu.set_recolor(&rc.uniforms());
     gpu.draw(&view, (w as f32, h as f32), [0.0, 0.0, 0.0, 1.0], &Scene { tiles: &quads, ..Default::default() });
 
@@ -124,7 +122,7 @@ fn check(fixture: &str, mode: Mode) {
     let (gw, gh, want) = read_png(&golden);
     assert_eq!((gw, gh), (w, h), "{name}: size");
     let gpu = pollster::block_on(Gpu::new(None, FORMAT)).expect("gpu");
-    let got = gpu_render(&gpu, w, h, &rgba, &rc);
+    let got = gpu_render(&gpu, w, h, &rgba, &rc, &[]);
     // Rounding and GPU float differences: a few levels per channel; anything bigger is a bug.
     let mut off = 0usize;
     let mut worst = 0u8;
@@ -171,4 +169,38 @@ fn scanned_pset_plain() {
 #[test]
 fn scanned_pset_keep_hue() {
     check("scanned-pset.pdf", Mode::KeepHue);
+}
+
+/// M5 acceptance: with `recolor-images false`, photos keep their true colors while the
+/// text and paper around them are recolored.
+#[test]
+fn photos_keep_true_colors_when_recolor_images_is_false() {
+    let (w, h, rgba) = page("photo-page.pdf");
+    let doc = PdfDoc::open(&root().join("tests/fixtures/photo-page.pdf")).unwrap();
+    let scale = w as f32 / doc.page_info(0).unwrap().width;
+    let keep: Vec<RectF> = doc
+        .image_rects(0)
+        .into_iter()
+        .map(|r| RectF { x: r.x * scale, y: r.y * scale, w: r.w * scale, h: r.h * scale })
+        .collect();
+    assert_eq!(keep.len(), 2);
+    let rc = Recolor::from_srgb(Mode::Plain, INK, PAPER, 1.0);
+    let gpu = pollster::block_on(Gpu::new(None, FORMAT)).expect("gpu");
+    let kept = gpu_render(&gpu, w, h, &rgba, &rc, &keep);
+    let all = gpu_render(&gpu, w, h, &rgba, &rc, &[]);
+    let at = |buf: &[u8], x: f32, y: f32| {
+        let i = ((y as u32 * w + x as u32) * 4) as usize;
+        [buf[i], buf[i + 1], buf[i + 2]]
+    };
+    let close = |a: [u8; 3], b: [u8; 3]| a.iter().zip(b).all(|(x, y)| x.abs_diff(y) <= 3);
+    for k in &keep {
+        // Inside each photo, away from its edges: the PDF's own colors.
+        let (x, y) = (k.x + k.w * 0.3, k.y + k.h * 0.4);
+        let truth = at(&rgba, x, y);
+        assert!(close(at(&kept, x, y), truth), "photo at ({x}, {y}): {:?} vs {truth:?}", at(&kept, x, y));
+        assert!(!close(at(&all, x, y), truth), "recolor-images true recolors it");
+    }
+    // Paper outside the photos is recolored.
+    let paper = [PAPER[0], PAPER[1], PAPER[2]].map(|c| (c * 255.0).round() as u8);
+    assert!(close(at(&kept, 20.0, h as f32 - 20.0), paper), "{:?}", at(&kept, 20.0, h as f32 - 20.0));
 }
