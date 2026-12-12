@@ -73,7 +73,7 @@ Common keys:
 | `gd` | Preview a reference |
 | `Tab` | Outline |
 | `a` `s` `zw` | Fit page / width / text width |
-| `+` `-` `=` | Zoom in / out / 100 % |
+| `+` `-` `=` | Zoom in / out / 100% |
 | `Ctrl-r` | Recolor (dark mode) |
 | `gr` | Reading ruler |
 | `Ctrl-w v` | Split view |
@@ -94,12 +94,29 @@ keys, commands and options is in [docs/reference.md](docs/reference.md).
 
 ## Development
 
+The workspace is split so that most of the logic builds and tests on any OS:
+
+| Crate | What it does |
+| --- | --- |
+| `quire-core` | The app state machine: takes events, returns effects and a frame to draw |
+| `quire-input` | Keys, key sequences, the keymap and counts |
+| `quire-config` | The quirerc parser and built-in themes |
+| `quire-ui` | Statusbar, inputbar and completion list as draw lists |
+| `quire-store` | Saved places, marks, recent files and bookmarks (SQLite) |
+| `quire-render` | Tile queue, render workers, tile cache |
+| `quire-pdf` | The PDFKit wrapper (macOS only) |
+| `quire-gpu` | wgpu drawing and shaders (macOS only) |
+| `quire-app` | The AppKit shell and the `quire` binary (macOS only) |
+
+Before you open a pull request, run the same checks as CI:
+
 ```sh
+cargo fmt --check
+cargo clippy --all-targets -- -D warnings
 cargo test --workspace   # all crates, including the PDFKit and GPU tests (macOS)
 ```
 
-The design and build plan is in `Rust PDF reader for macOS design and build plan.md`,
-and the changes are listed in [CHANGELOG.md](CHANGELOG.md).
+CI also requires 80% line coverage on the platform-independent crates.
 
 ## License
 
