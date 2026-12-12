@@ -499,3 +499,14 @@ fn errors_from_the_shell_show_in_the_inputbar() {
     assert_eq!(app.notification(), Some(("/x.pdf: no such file", true)));
     assert!(fx.contains(&Effect::Redraw));
 }
+
+#[test]
+fn a_notification_posted_before_any_tick_asks_to_be_woken_when_it_ends() {
+    let mut app = App::with_config(Config::default());
+    app.handle(Event::ConfigReloaded { config: Box::new(Config::default()), errors: vec!["rc:1: bad".into()] });
+    let t = Instant::now();
+    let fx = app.handle(Event::Tick(t));
+    assert!(fx.contains(&Effect::WakeAfter(Duration::from_secs(2))), "{fx:?}");
+    app.handle(Event::Tick(t + Duration::from_millis(2001)));
+    assert_eq!(app.notification(), None);
+}
