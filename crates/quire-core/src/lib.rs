@@ -125,6 +125,8 @@ pub enum Event {
     },
     DocOpened(Document),
     Key(KeyPress),
+    /// Something the shell did for this window failed (`:open` of a missing file).
+    Error(String),
     /// The current time. The shell sends one before each key press and when a `WakeAfter`
     /// it was asked for comes due; timeouts and notifications are measured from these.
     Tick(std::time::Instant),

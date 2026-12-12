@@ -491,3 +491,11 @@ fn keys_before_a_document_opens_still_reach_the_inputbar() {
     keys(&mut app, "jG");
     assert!(keys(&mut app, ":q<CR>").contains(&Effect::Quit));
 }
+
+#[test]
+fn errors_from_the_shell_show_in_the_inputbar() {
+    let mut app = app();
+    let fx = app.handle(Event::Error("/x.pdf: no such file".into()));
+    assert_eq!(app.notification(), Some(("/x.pdf: no such file", true)));
+    assert!(fx.contains(&Effect::Redraw));
+}
