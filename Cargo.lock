@@ -981,7 +981,7 @@ checksum = "3d595e54a326bc53c1c197b32d295e14b169e3cfeaa8dc82b529f947fba6bcf5"
 
 [[package]]
 name = "quire-app"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "dispatch2",
  "env_logger",
@@ -1009,14 +1009,14 @@ dependencies = [
 
 [[package]]
 name = "quire-config"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "quire-input",
 ]
 
 [[package]]
 name = "quire-core"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "quire-config",
  "quire-input",
@@ -1025,7 +1025,7 @@ dependencies = [
 
 [[package]]
 name = "quire-gpu"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "bytemuck",
  "log",
@@ -1039,11 +1039,11 @@ dependencies = [
 
 [[package]]
 name = "quire-input"
-version = "0.1.1"
+version = "0.1.2"
 
 [[package]]
 name = "quire-pdf"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "objc2",
  "objc2-core-foundation",
@@ -1057,7 +1057,7 @@ dependencies = [
 
 [[package]]
 name = "quire-render"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "crossbeam-channel",
  "lru",
@@ -1069,7 +1069,7 @@ dependencies = [
 
 [[package]]
 name = "quire-store"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "quire-core",
  "rusqlite",
@@ -1077,7 +1077,7 @@ dependencies = [
 
 [[package]]
 name = "quire-ui"
-version = "0.1.1"
+version = "0.1.2"
 
 [[package]]
 name = "quote"
