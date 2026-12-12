@@ -141,14 +141,16 @@ mod app {
         }
 
         fn open_path(&self, path: PathBuf) {
-            let mtm = self.mtm();
-            match crate::window::make_document_window(mtm, &path) {
-                Ok((window, canvas)) => {
-                    window.setDelegate(Some(ProtocolObject::from_ref(self)));
-                    self.ivars().windows.borrow_mut().push((window, canvas));
-                }
-                Err(msg) => show_error(mtm, &msg),
+            if let Err(msg) = self.try_open(path) {
+                show_error(self.mtm(), &msg);
             }
+        }
+
+        fn try_open(&self, path: PathBuf) -> Result<(), String> {
+            let (window, canvas) = crate::window::make_document_window(self.mtm(), &path)?;
+            window.setDelegate(Some(ProtocolObject::from_ref(self)));
+            self.ivars().windows.borrow_mut().push((window, canvas));
+            Ok(())
         }
     }
 
@@ -156,10 +158,12 @@ mod app {
         static DELEGATE: RefCell<Option<Retained<AppDelegate>>> = const { RefCell::new(None) };
     }
 
-    /// Open a document in a new window (`:open`).
-    pub fn open_path(path: PathBuf) {
-        if let Some(d) = DELEGATE.with(|d| d.borrow().clone()) {
-            d.open_path(path);
+    /// Open a document in a new window (`:open`). Errors go back to the asking window.
+    pub fn open_path_from(path: PathBuf, asking: &CanvasView) {
+        let Some(d) = DELEGATE.with(|d| d.borrow().clone()) else { return };
+        if let Err(msg) = d.try_open(path) {
+            log::error!("{msg}");
+            asking.send(quire_core::Event::Error(msg));
         }
     }
 

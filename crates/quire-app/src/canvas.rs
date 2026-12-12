@@ -345,7 +345,7 @@ impl CanvasView {
                         w.toggleFullScreen(None);
                     }
                 }
-                Effect::OpenDocument(path) => crate::app::open_path(path),
+                Effect::OpenDocument(path) => crate::app::open_path_from(path, self),
                 Effect::SourceConfig => crate::config::reload(),
                 Effect::RequestTiles(_) | Effect::Redraw => {}
             }

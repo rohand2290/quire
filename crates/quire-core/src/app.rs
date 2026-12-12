@@ -237,7 +237,7 @@ impl App {
                 }
             }
             Event::Key(k) => self.key(k, &mut fx),
-            Event::Error(_) => {}
+            Event::Error(e) => self.notify_error(e, &mut fx),
             Event::Tick(t) => {
                 if !self.tick(t, &mut fx) {
                     return fx;
