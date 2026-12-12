@@ -89,6 +89,8 @@ pub struct CanvasState {
     /// SHA-256 of the file as opened: highlights are kept by content, so they follow a moved
     /// or renamed file.
     hash: Option<String>,
+    /// The canvas color the title bar was last painted with.
+    chrome: Option<[f32; 4]>,
 }
 
 pub struct CanvasIvars {
@@ -240,6 +242,7 @@ impl CanvasView {
             watcher: None,
             split_docs: Vec::new(),
             hash: None,
+            chrome: None,
         };
         let ivars = CanvasIvars {
             state: RefCell::new(state),
@@ -425,11 +428,18 @@ impl CanvasView {
             }
         }
         let title = st.app.window_title();
+        let bg = st.app.config.color("default-bg");
+        let chrome_changed = st.chrome != Some(bg);
         drop(st);
-        if let Some(w) = self.window()
-            && w.title().to_string() != title
-        {
-            w.setTitle(&objc2_foundation::NSString::from_str(&title));
+        if let Some(w) = self.window() {
+            if w.title().to_string() != title {
+                w.setTitle(&objc2_foundation::NSString::from_str(&title));
+            }
+            // The title bar follows the theme's canvas color.
+            if chrome_changed {
+                crate::chrome::apply(&w, bg);
+                self.ivars().state.borrow_mut().chrome = Some(bg);
+            }
         }
         self.pause(false);
         for e in later {

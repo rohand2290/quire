@@ -23,6 +23,8 @@
   from the same tiles with recoloring off. `photo-page.pdf` and a GPU test check that photos
   keep their true colors.
 - Page backgrounds are clipped to their pane or peek box.
+- The title bar is transparent over the theme's `default-bg`, with the dark or light system
+  look to match, so it blends into the page area and follows `:theme` and rc changes.
 - `recolor-images` defaults to true: photos are recolored with the page unless it is set
   to false.
 
