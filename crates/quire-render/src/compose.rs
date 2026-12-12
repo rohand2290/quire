@@ -212,6 +212,15 @@ mod tests {
     }
 
     #[test]
+    fn a_page_background_stays_inside_its_clip_both_ways() {
+        // A peek box: a page much taller than the box it shows through.
+        let mut p = page(0, -300.0);
+        p.clip = RectF { x: 16.0, y: 130.0, w: 580.0, h: 313.0 };
+        let c = compose(&frame(vec![p]), &TileCache::<()>::new(1 << 30));
+        assert_eq!(c.pages, vec![RectF { x: 32.0, y: 260.0, w: 1160.0, h: 626.0 }]);
+    }
+
+    #[test]
     fn a_page_with_only_some_sharp_tiles_is_not_blank() {
         let mut cache = TileCache::new(1 << 30);
         cache.insert(sharp(0, 0, 0), (), 1);
