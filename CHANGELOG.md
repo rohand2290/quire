@@ -1,5 +1,29 @@
 # Changelog
 
+## M5 paper tools (v0.0.0-m5)
+
+- Split view: `Ctrl-w v` or `:split` shows the document twice, `:split <path>` another PDF;
+  `Ctrl-w w` switches panes and `Ctrl-w o` keeps one. Panes have their own place, zoom, fit
+  and rotation; each page quad carries its rotation and pane, and the GPU scissors each
+  tile to its pane. Search, hints and pinch work in the focused pane.
+- Reading ruler (`gr`): PDFKit's line selections give each line's box and characters;
+  `j`/`k` and counts step through lines, cross pages and scroll to keep the line in view.
+  `ruler-dim` and `ruler-color` style it.
+- Highlights: `v` selects lines from the ruler, `h<letter>` saves one highlight per page as a
+  character range with its text, in a palette color by letter. Stored in SQLite by the
+  file's SHA-256, reloaded with the file, and drawn over their lines. `:export_highlights`
+  writes Markdown grouped by page (labels when the PDF has them).
+- Reference peek (`gd`, Cmd-hover): a regex over each page's text finds citations, figures,
+  tables, equations, theorems, lemmas and sections; a link annotation over one gives its
+  target, otherwise the text does (a reference list entry, a caption or statement starting
+  its line, an equation number ending its line, a heading). The target shows in a bordered
+  box drawn by a hidden view with its own tiles; `Enter` jumps there (`Ctrl-o` comes back).
+- Image-preserving recolor: CGPDFScanner follows `q`/`Q`/`cm` and form matrices to find
+  where image XObjects are drawn; with `recolor-images false` those areas are drawn again
+  from the same tiles with recoloring off. `photo-page.pdf` and a GPU test check that photos
+  keep their true colors.
+- Page backgrounds are clipped to their pane or peek box.
+
 ## M4 navigation (v0.0.0-m4)
 
 - Jump list (`Ctrl-o`, `Ctrl-i`): `G`, `:page`, marks, search, links, the outline and

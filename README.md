@@ -6,7 +6,7 @@ sioyek-style tools for papers and problem sets. PDFKit does the PDF work, AppKit
 
 The design and build plan lives in `Rust PDF reader for macOS design and build plan.md`.
 
-## Status: M4 (navigation)
+## Status: M5 (paper tools)
 
 - Opens a PDF from the command line, Finder (Open With, double-click), `open -a`, the Dock,
   File > Open (Cmd-O) or `:open`. Closing a window releases its document and tiles.
@@ -34,7 +34,22 @@ The design and build plan lives in `Rust PDF reader for macOS design and build p
   files (`:bmark`, `:blist`); `o` picks a recent file or a PDF in the same folder. Kept in
   `~/Library/Application Support/Quire/quire.sqlite3`.
 
-Not yet: reference peek, reading ruler, split view, highlights, image-preserving recolor (M5).
+- Reference peek (`gd`, or hold Cmd over a reference): citations `[12]`, `Figure 3`,
+  `Table 1`, `Eq. (4)`, `Theorem 2.1` and `Section 2` open their target (the reference list
+  entry, caption, statement, equation number or heading) in a box over the page; `Enter`
+  goes there.
+- Reading ruler (`gr`): the current text line stays bright and the rest is dimmed; `j`/`k`
+  and counts step by lines across pages.
+- Split view (`Ctrl-w v`, `:split [path]`, `Ctrl-w w`, `Ctrl-w o`): two panes side by side,
+  of the same PDF (problems next to the solutions at the back) or of two files, each with
+  its own place, zoom, fit and rotation.
+- Highlights: `v` selects whole lines from the ruler, `h<letter>` saves them in that
+  letter's color. They are stored by the file's content hash, so they follow a renamed or
+  moved file, and `:export_highlights` writes them to `<name>-highlights.md` beside the PDF.
+- Recoloring leaves photos and other raster images in their true colors unless
+  `recolor-images` is on.
+
+Not yet: a signed and notarized bundle, a Homebrew cask, presentation mode (M6).
 
 ## Keys
 
@@ -52,6 +67,10 @@ A count before a key repeats it, or for `G` picks the page.
 | `m<letter>`, `'<letter>`, `''` | Set a mark, go to it, go back to before the last jump |
 | `/` `?`, `n` `N` | Search forward / backward (lower case ignores case), next / previous match |
 | `f` | Label the links on screen; type a label to follow it |
+| `gd`, Cmd + pointer | Label the references on screen; a label (or the pointer) previews its target, `Enter` goes there, any other key closes |
+| `gr` | Reading ruler on / off; while on, `j` `k` and counts move by lines |
+| `v`, then `h<letter>` | Select lines from the ruler (`j` `k` extend), save them as a highlight in that letter's color |
+| `Ctrl-w v`, `Ctrl-w w`, `Ctrl-w o` | Split this document, switch panes, keep only this pane |
 | `Tab` | Outline |
 | `H` `L` | Top / bottom of the current page |
 | `+` `-` `=` | Zoom in / out (`zoom-step` %) / 100 % |
@@ -83,6 +102,8 @@ Typed after `:`, and usable as the target of any `map` line.
 | `adjust width\|page\|text\|none` | Fit mode |
 | `bmark <name>`, `blist`, `bdelete <name>` | Add, list (and go to), remove a bookmark |
 | `focus_inputbar [text]` | Open the inputbar with `text` typed (`:`, `/` or `?` first) |
+| `export_highlights` | Write this document's highlights to `<name>-highlights.md` |
+| `focus_next` | The other pane |
 | `follow` | Link hints |
 | `fullscreen` | Toggle full screen |
 | `goto top\|bottom` | First / last page; with a count, that page |
@@ -91,7 +112,9 @@ Typed after `:`, and usable as the target of any `map` line.
 | `mark_add`, `mark_evaluate` | Set / go to the mark named by the next key |
 | `navigate next\|previous` | Next / previous page |
 | `open <path>` | Open a PDF in a new window (`~` expands) |
+| `only` | Close the other pane |
 | `open_recent` | The recent-files picker |
+| `peek` | Reference peek labels |
 | `page <n\|label>` | Go to a page by number or printed label (`:page iv`) |
 | `quit`, `q` | Quit |
 | `recolor` | Recolor on / off |
@@ -99,11 +122,14 @@ Typed after `:`, and usable as the target of any `map` line.
 | `search forward\|backward` | Next / previous match |
 | `scroll down\|up\|left\|right\|half-down\|half-up\|full-down\|full-up\|page-top\|page-bottom` | Scroll |
 | `set <option> <value>` | Change an option for this session |
+| `split [path]` | A second pane: this document again, or another PDF |
 | `source` | Read the rc again |
 | `theme <name>` | Apply a theme: built-in, or a file in `~/.config/quire/themes/` |
 | `toggle_index` | Outline |
 | `toggle_page_mode` | Two-page mode on / off |
+| `toggle_ruler` | Reading ruler on / off |
 | `toggle_statusbar` | Show or hide the statusbar |
+| `visual` | Select lines from the ruler for a highlight |
 | `zoom in\|out\|reset\|<percent>` | Zoom |
 
 ## Build and run
@@ -138,7 +164,7 @@ Set with `set <option> <value>` in the rc or at `:`. Colors are `#rrggbb`, `#rrg
 | `recolor-darkcolor` | color | `#ebdbb2` | Ink becomes this |
 | `recolor-lightcolor` | color | `#1d2021` | Paper becomes this |
 | `recolor-keephue` | bool | `false` | Keep hue of colored content |
-| `recolor-images` | bool | `false` | Also recolor raster images (M5) |
+| `recolor-images` | bool | `false` | Also recolor raster images; off keeps photos in true color |
 | `recolor-gamma` | number 0.1..10.0 | `1.0` | Lightness curve |
 | `render-threads` | int 1..32 | `3` | Render worker count (at launch) |
 | `cache-size` | int 64..65536 | `512` | Tile cache in MB (at launch) |
@@ -171,8 +197,8 @@ Set with `set <option> <value>` in the rc or at `:`. Colors are `#rrggbb`, `#rrg
 | `index-fg` | color | `#ebdbb2` | Outline text (M4) |
 | `index-active-bg` | color | `#458588` | Selected outline entry (M4) |
 | `index-active-fg` | color | `#ebdbb2` | Selected outline entry text (M4) |
-| `ruler-color` | color | `rgba(250,189,47,0.25)` | Reading ruler (M5) |
-| `ruler-dim` | number 0.0..1.0 | `0.5` | Dimming outside the ruler (M5) |
+| `ruler-color` | color | `rgba(250,189,47,0.25)` | Tint on the reading ruler's line |
+| `ruler-dim` | number 0.0..1.0 | `0.5` | How dark the page outside the ruler gets |
 
 `QUIRE_RENDER_THREADS` overrides `render-threads`. An example rc:
 
