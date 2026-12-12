@@ -153,6 +153,12 @@ impl PdfDoc {
         out
     }
 
+    /// The page's text lines in reading order, in displayed coordinates.
+    pub fn lines(&self, i: PageIndex) -> Vec<RectF> {
+        let _ = i;
+        vec![]
+    }
+
     /// Every match of `query` in document order, as (page, displayed rect). Smart case: a
     /// query with no capitals ignores case.
     pub fn find(&self, query: &str) -> Vec<(PageIndex, RectF)> {

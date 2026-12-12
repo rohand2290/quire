@@ -324,6 +324,7 @@ impl App {
             Event::Outline { doc, items } => self.outline_arrived(doc, items, &mut fx),
             Event::RestoreState(s) => self.restore_state(s, &mut fx),
             Event::SplitOpened(doc) => self.split_opened(doc),
+            Event::Lines { .. } => {}
             Event::Bookmarks(list) => self.bookmarks_arrived(list, &mut fx),
             Event::Files { recent, folder } => self.files_arrived(recent, folder, &mut fx),
             Event::TextBounds { doc, bounds } => {

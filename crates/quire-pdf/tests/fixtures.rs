@@ -218,3 +218,16 @@ fn links_read_internal_targets_and_urls() {
 fn pages_without_links_have_none() {
     assert!(open("scanned-pset.pdf").links(0).is_empty());
 }
+
+#[test]
+fn lines_are_text_line_boxes_in_reading_order() {
+    let doc = open("text-paper.pdf");
+    let lines = doc.lines(0);
+    assert!(lines.len() > 30, "{}", lines.len());
+    // The title line comes first and is near the top.
+    assert!(lines[0].y < 150.0, "{:?}", lines[0]);
+    for l in &lines {
+        assert!(l.h > 3.0 && l.h < 40.0 && l.w > 0.0, "{l:?}");
+    }
+    assert!(open("scanned-pset.pdf").lines(0).is_empty());
+}

@@ -238,6 +238,12 @@ pub enum Event {
         recent: Vec<std::path::PathBuf>,
         folder: Vec<std::path::PathBuf>,
     },
+    /// Text line boxes of a page in reading order (displayed points), for the ruler.
+    Lines {
+        doc: DocId,
+        page: PageIndex,
+        lines: Vec<RectF>,
+    },
     /// A document opened for the second pane (`:split <path>`).
     SplitOpened(Document),
     /// Something the shell did for this window failed (`:open` of a missing file).
@@ -306,6 +312,11 @@ pub enum Effect {
     },
     /// Open a web link in the default browser.
     OpenUrl(String),
+    /// Read a page's text lines and answer with `Event::Lines`.
+    FindLines {
+        doc: DocId,
+        page: PageIndex,
+    },
     /// Open a document for a second pane; answer with `Event::SplitOpened`.
     OpenSplit(std::path::PathBuf),
     /// A document no pane shows any more: let its tiles go.
