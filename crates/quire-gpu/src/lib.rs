@@ -10,6 +10,7 @@ pub struct Gpu {
     pub queue: wgpu::Queue,
     page_pipeline: wgpu::RenderPipeline,
     rect_pipeline: wgpu::RenderPipeline,
+    text_pipeline: wgpu::RenderPipeline,
     bind_layout: wgpu::BindGroupLayout,
     sampler: wgpu::Sampler,
 }
@@ -27,6 +28,14 @@ pub enum GpuError {
 struct TexVertex {
     pos: [f32; 2],
     uv: [f32; 2],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+struct TextVertex {
+    pos: [f32; 2],
+    uv: [f32; 2],
+    color: [f32; 4],
 }
 
 #[repr(C)]
@@ -187,6 +196,7 @@ impl Gpu {
         });
         let page_shader = device.create_shader_module(wgpu::include_wgsl!("page.wgsl"));
         let rect_shader = device.create_shader_module(wgpu::include_wgsl!("rect.wgsl"));
+        let text_shader = device.create_shader_module(wgpu::include_wgsl!("text.wgsl"));
         let page_pipeline = pipeline(
             &device,
             PipelineDesc {
@@ -219,6 +229,22 @@ impl Gpu {
                 blend: Some(wgpu::BlendState::ALPHA_BLENDING),
             },
         );
+        let text_pipeline = pipeline(
+            &device,
+            PipelineDesc {
+                label: "text",
+                shader: &text_shader,
+                entries: ("vs_text", "fs_text"),
+                layout: &page_layout,
+                vertex: wgpu::VertexBufferLayout {
+                    array_stride: std::mem::size_of::<TextVertex>() as u64,
+                    step_mode: wgpu::VertexStepMode::Vertex,
+                    attributes: &wgpu::vertex_attr_array![0 => Float32x2, 1 => Float32x2, 2 => Float32x4],
+                },
+                format,
+                blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+            },
+        );
         // Linear filtering: page tiles are drawn near 1:1, and stretched placeholders blur nicely.
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("page tile"),
@@ -226,7 +252,7 @@ impl Gpu {
             min_filter: wgpu::FilterMode::Linear,
             ..Default::default()
         });
-        Ok(Self { instance, adapter, device, queue, page_pipeline, rect_pipeline, bind_layout, sampler })
+        Ok(Self { instance, adapter, device, queue, page_pipeline, rect_pipeline, text_pipeline, bind_layout, sampler })
     }
 
     fn vertex_buffer(&self, label: &str, bytes: &[u8]) -> Option<wgpu::Buffer> {
@@ -245,10 +271,18 @@ impl Gpu {
 
     /// One render pass: clear to `clear` (linear RGBA), then draw the scene bottom to top.
     pub fn draw(&self, target: &wgpu::TextureView, viewport: (f32, f32), clear: [f64; 4], scene: &Scene<'_>) {
+        // Under and over rects share one buffer: under first, then over.
         let rects: Vec<RectVertex> = scene
             .under
             .iter()
+            .chain(scene.over)
             .flat_map(|(r, c)| quad(*r, viewport, |pos, _, _| RectVertex { pos, color: *c }))
+            .collect();
+        let under_verts = scene.under.len() as u32 * 6;
+        let texts: Vec<TextVertex> = scene
+            .text
+            .iter()
+            .flat_map(|t| quad(t.dest, viewport, |pos, u, v| TextVertex { pos, uv: [u, v], color: t.color }))
             .collect();
         let tiles: Vec<TexVertex> = scene
             .tiles
@@ -257,6 +291,7 @@ impl Gpu {
             .collect();
         let rect_buf = self.vertex_buffer("rects", bytemuck::cast_slice(&rects));
         let tile_buf = self.vertex_buffer("tiles", bytemuck::cast_slice(&tiles));
+        let text_buf = self.vertex_buffer("text", bytemuck::cast_slice(&texts));
 
         let mut enc = self.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("frame") });
         {
@@ -276,16 +311,34 @@ impl Gpu {
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
-            if let Some(buf) = &rect_buf {
+            if let Some(buf) = &rect_buf
+                && under_verts > 0
+            {
                 pass.set_pipeline(&self.rect_pipeline);
                 pass.set_vertex_buffer(0, buf.slice(..));
-                pass.draw(0..rects.len() as u32, 0..1);
+                pass.draw(0..under_verts, 0..1);
             }
             if let Some(buf) = &tile_buf {
                 pass.set_pipeline(&self.page_pipeline);
                 pass.set_vertex_buffer(0, buf.slice(..));
                 for (i, q) in scene.tiles.iter().enumerate() {
                     pass.set_bind_group(0, &q.texture.bind_group, &[]);
+                    let first = i as u32 * 6;
+                    pass.draw(first..first + 6, 0..1);
+                }
+            }
+            if let Some(buf) = &rect_buf
+                && rects.len() as u32 > under_verts
+            {
+                pass.set_pipeline(&self.rect_pipeline);
+                pass.set_vertex_buffer(0, buf.slice(..));
+                pass.draw(under_verts..rects.len() as u32, 0..1);
+            }
+            if let Some(buf) = &text_buf {
+                pass.set_pipeline(&self.text_pipeline);
+                pass.set_vertex_buffer(0, buf.slice(..));
+                for (i, t) in scene.text.iter().enumerate() {
+                    pass.set_bind_group(0, &t.texture.bind_group, &[]);
                     let first = i as u32 * 6;
                     pass.draw(first..first + 6, 0..1);
                 }
