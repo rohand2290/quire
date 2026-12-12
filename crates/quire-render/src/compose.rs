@@ -31,6 +31,8 @@ pub struct Placed {
     pub dest: RectF,
     pub rotation: u16,
     pub clip: RectF,
+    /// False for the image areas drawn again in true colors.
+    pub recolor: bool,
 }
 
 pub fn compose<T>(frame: &Frame, cache: &TileCache<T>) -> Composition {
@@ -58,7 +60,7 @@ pub fn compose<T>(frame: &Frame, cache: &TileCache<T>) -> Composition {
             let d = RectF { x: d.x + rect.x, y: d.y + rect.y, ..d };
             if on_screen(&d) {
                 out.tiles.push((k, d));
-                out.placed.push(Placed { key: k, dest: d, rotation: rot, clip });
+                out.placed.push(Placed { key: k, dest: d, rotation: rot, clip, recolor: true });
                 covered = true;
             }
         };
@@ -110,6 +112,7 @@ mod tests {
             tiles,
             rotation: 0,
             clip: RectF { x: 0.0, y: 0.0, w: 612.0, h: 800.0 },
+            keep: vec![],
         }
     }
 
@@ -221,6 +224,24 @@ mod tests {
         p.clip = RectF { x: 16.0, y: 130.0, w: 580.0, h: 313.0 };
         let c = compose(&frame(vec![p]), &TileCache::<()>::new(1 << 30));
         assert_eq!(c.pages, vec![RectF { x: 32.0, y: 260.0, w: 1160.0, h: 626.0 }]);
+    }
+
+    #[test]
+    fn image_areas_draw_the_tiles_again_unrecolored_inside_them() {
+        let mut cache = TileCache::new(1 << 30);
+        cache.insert(sharp(0, 0, 0), (), 1);
+        cache.insert(sharp(0, 1, 0), (), 1);
+        let mut p = page(0, 10.0);
+        p.keep = vec![RectF { x: 72.0, y: 300.0, w: 240.0, h: 180.0 }];
+        let c = compose(&frame(vec![p]), &cache);
+        let (normal, kept): (Vec<&Placed>, Vec<&Placed>) = c.placed.iter().partition(|t| t.recolor);
+        assert_eq!(normal.len(), 2);
+        // Only the top-left tile (1024 device px square) reaches the photo.
+        assert_eq!(kept.len(), 1, "{kept:?}");
+        assert_eq!(kept[0].key, sharp(0, 0, 0));
+        assert_eq!(kept[0].clip, RectF { x: 144.0, y: 620.0, w: 480.0, h: 360.0 });
+        let last = c.placed.last().unwrap();
+        assert!(!last.recolor, "drawn over the recolored tiles");
     }
 
     #[test]

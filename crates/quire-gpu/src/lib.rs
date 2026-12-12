@@ -76,6 +76,8 @@ pub struct PageQuad<'a> {
     pub rotation: u16,
     /// Only this part of the target (device px) is drawn; None draws everywhere.
     pub clip: Option<RectF>,
+    /// False draws the texture's true colors even while recoloring (images).
+    pub recolor: bool,
 }
 
 /// One uploaded page tile.

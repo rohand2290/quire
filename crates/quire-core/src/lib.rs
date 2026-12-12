@@ -296,6 +296,11 @@ pub enum Event {
         doc: DocId,
         refs: Vec<(PageIndex, Vec<Ref>)>,
     },
+    /// Raster image areas on these pages (displayed points).
+    Images {
+        doc: DocId,
+        images: Vec<(PageIndex, Vec<RectF>)>,
+    },
     /// The pointer moved (window px), with Cmd held or not.
     Hover {
         at: (f32, f32),
@@ -382,6 +387,11 @@ pub enum Effect {
         page: PageIndex,
     },
     SaveHighlight(Highlight),
+    /// Find the raster images on these pages and answer with `Event::Images`.
+    FindImages {
+        doc: DocId,
+        pages: Vec<PageIndex>,
+    },
     /// Find the references on these pages and answer with `Event::Refs`.
     FindRefs {
         doc: DocId,
@@ -431,4 +441,7 @@ pub struct PageQuad {
     pub rotation: u16,
     /// The pane this page is drawn in (logical px); nothing outside it is drawn.
     pub clip: RectF,
+    /// Image areas to draw in true colors while recoloring, relative to `rect`'s
+    /// top-left corner (logical px, as shown).
+    pub keep: Vec<RectF>,
 }

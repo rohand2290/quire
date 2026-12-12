@@ -265,3 +265,17 @@ fn refs_find_citations_figures_equations_and_theorems_with_targets() {
         assert!(r.rect != t, "{name} points somewhere else than itself");
     }
 }
+
+#[test]
+fn image_rects_are_where_raster_images_are_drawn() {
+    let close = |a: quire_core::RectF, b: [f32; 4]| {
+        (a.x - b[0]).abs() < 0.5 && (a.y - b[1]).abs() < 0.5 && (a.w - b[2]).abs() < 0.5 && (a.h - b[3]).abs() < 0.5
+    };
+    let photos = open("photo-page.pdf").image_rects(0);
+    assert_eq!(photos.len(), 2, "{photos:?}");
+    assert!(close(photos[0], [72.0, 300.0, 240.0, 180.0]), "{photos:?}");
+    assert!(close(photos[1], [350.0, 300.0, 160.0, 160.0]), "inside a scaled form: {photos:?}");
+    let scan = open("scanned-pset.pdf").image_rects(0);
+    assert!(scan.len() == 1 && close(scan[0], [0.0, 0.0, 612.0, 792.0]), "{scan:?}");
+    assert!(open("text-paper.pdf").image_rects(0).is_empty());
+}

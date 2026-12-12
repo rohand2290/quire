@@ -362,6 +362,7 @@ impl App {
             Event::Message(m) => self.notify(m, false, &mut fx),
             Event::Refs { doc, refs } => self.refs_arrived(doc, refs, &mut fx),
             Event::Hover { at, cmd } => fx.extend(self.hover(at, cmd)),
+            Event::Images { .. } => {}
             Event::Bookmarks(list) => self.bookmarks_arrived(list, &mut fx),
             Event::Files { recent, folder } => self.files_arrived(recent, folder, &mut fx),
             Event::TextBounds { doc, bounds } => {
@@ -977,6 +978,7 @@ impl App {
                 scale_milli: sharp,
                 tiles,
                 rotation: v.rotation,
+                keep: Vec::new(),
                 clip: RectF { x: 0.0, y: 0.0, w: vw as f32, h: vh as f32 },
             });
         }

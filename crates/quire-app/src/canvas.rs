@@ -506,7 +506,7 @@ impl CanvasView {
                         self.with_pdf(|pdf| pages.iter().map(|&p| (p, pdf.refs(p))).collect()).unwrap_or_default();
                     self.send(Event::Refs { doc, refs });
                 }
-                Effect::RequestTiles(_) | Effect::Redraw => {}
+                Effect::RequestTiles(_) | Effect::Redraw | Effect::FindImages { .. } => {}
             }
         }
     }
@@ -659,6 +659,7 @@ impl CanvasView {
                         dest: t.dest,
                         rotation: t.rotation,
                         clip: Some(t.clip),
+                        recolor: t.recolor,
                     })
                 })
                 .collect();

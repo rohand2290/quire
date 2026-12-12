@@ -184,6 +184,12 @@ impl PdfDoc {
             .collect()
     }
 
+    /// Where raster images are drawn on the page (displayed points).
+    pub fn image_rects(&self, i: PageIndex) -> Vec<RectF> {
+        let _ = i;
+        vec![]
+    }
+
     /// References on the page and their targets.
     pub fn refs(&self, i: PageIndex) -> Vec<quire_core::Ref> {
         let Ok(page) = self.page(i) else { return vec![] };
