@@ -17,6 +17,9 @@ pub struct Gpu {
     sampler: wgpu::Sampler,
     recolor_buf: wgpu::Buffer,
     recolor_bind: wgpu::BindGroup,
+    /// Recoloring off, for quads that keep their true colors (images).
+    plain_bind: wgpu::BindGroup,
+    _plain_buf: wgpu::Buffer,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -230,6 +233,18 @@ impl Gpu {
             layout: &recolor_layout,
             entries: &[wgpu::BindGroupEntry { binding: 0, resource: recolor_buf.as_entire_binding() }],
         });
+        let plain_buf = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("recolor off"),
+            size: std::mem::size_of::<recolor::RecolorUniforms>() as u64,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        queue.write_buffer(&plain_buf, 0, bytemuck::bytes_of(&off.uniforms()));
+        let plain_bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("recolor off"),
+            layout: &recolor_layout,
+            entries: &[wgpu::BindGroupEntry { binding: 0, resource: plain_buf.as_entire_binding() }],
+        });
         let page_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("page"),
             bind_group_layouts: &[Some(&bind_layout), Some(&recolor_layout)],
@@ -315,6 +330,8 @@ impl Gpu {
             sampler,
             recolor_buf,
             recolor_bind,
+            plain_bind,
+            _plain_buf: plain_buf,
         })
     }
 
@@ -389,6 +406,7 @@ impl Gpu {
             if let Some(buf) = &tile_buf {
                 pass.set_pipeline(&self.page_pipeline);
                 pass.set_bind_group(1, &self.recolor_bind, &[]);
+                let mut recoloring = true;
                 pass.set_vertex_buffer(0, buf.slice(..));
                 let (tw, th) = (viewport.0.max(1.0) as u32, viewport.1.max(1.0) as u32);
                 let mut scissor = None;
@@ -406,6 +424,10 @@ impl Gpu {
                         };
                         pass.set_scissor_rect(x, y, w, h);
                         scissor = q.clip;
+                    }
+                    if q.recolor != recoloring {
+                        recoloring = q.recolor;
+                        pass.set_bind_group(1, if recoloring { &self.recolor_bind } else { &self.plain_bind }, &[]);
                     }
                     pass.set_bind_group(0, &q.texture.bind_group, &[]);
                     let first = i as u32 * 6;

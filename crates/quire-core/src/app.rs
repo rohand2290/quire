@@ -121,6 +121,9 @@ pub struct App {
     pub(crate) peek: Option<crate::peek::Peek>,
     /// A Cmd-hover waiting for the refs of the pages on screen.
     pub(crate) hover_at: Option<(f32, f32)>,
+    /// Raster image areas per page (displayed points), for image-preserving recolor.
+    pub(crate) images: std::collections::HashMap<(DocId, crate::PageIndex), Vec<RectF>>,
+    pub(crate) images_requested: HashSet<(DocId, crate::PageIndex)>,
 }
 
 /// A spot on a page, as fractions of the page's width and height, used to keep the reader's
@@ -181,6 +184,8 @@ impl App {
             refs_requested: Default::default(),
             peek: None,
             hover_at: None,
+            images: Default::default(),
+            images_requested: Default::default(),
         }
     }
 
@@ -362,7 +367,12 @@ impl App {
             Event::Message(m) => self.notify(m, false, &mut fx),
             Event::Refs { doc, refs } => self.refs_arrived(doc, refs, &mut fx),
             Event::Hover { at, cmd } => fx.extend(self.hover(at, cmd)),
-            Event::Images { .. } => {}
+            Event::Images { doc, images } => {
+                for (p, rects) in images {
+                    self.images_requested.remove(&(doc, p));
+                    self.images.insert((doc, p), rects);
+                }
+            }
             Event::Bookmarks(list) => self.bookmarks_arrived(list, &mut fx),
             Event::Files { recent, folder } => self.files_arrived(recent, folder, &mut fx),
             Event::TextBounds { doc, bounds } => {
@@ -395,6 +405,7 @@ impl App {
             }
         }
         fx.extend(self.want_highlight_lines());
+        fx.extend(self.want_images());
         if let Some(i) = self.focused_index() {
             let mut wanted = self.peek_tiles();
             let mut seen: HashSet<TileKey> = wanted.iter().copied().collect();
@@ -978,7 +989,7 @@ impl App {
                 scale_milli: sharp,
                 tiles,
                 rotation: v.rotation,
-                keep: Vec::new(),
+                keep: self.keep_areas(i, p as u32, (px - x0, py - y0)),
                 clip: RectF { x: 0.0, y: 0.0, w: vw as f32, h: vh as f32 },
             });
         }

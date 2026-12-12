@@ -54,6 +54,7 @@ pub fn compose<T>(frame: &Frame, cache: &TileCache<T>) -> Composition {
         // Tiles are placed on the upright page, then the page is turned into `rect`.
         let upright = if turned(rot) { (rect.h, rect.w) } else { (rect.w, rect.h) };
         let mut covered = false;
+        let first = out.placed.len();
         let mut draw = |k: TileKey, out: &mut Composition| {
             let d = tile_dest(RectF { x: 0.0, y: 0.0, w: upright.0, h: upright.1 }, p.size, &k);
             let d = rotate_rect(d, upright, rot);
@@ -85,8 +86,26 @@ pub fn compose<T>(frame: &Frame, cache: &TileCache<T>) -> Composition {
         if !covered {
             out.blank_pages += 1;
         }
+        // Image areas: the same tiles again in true colors, clipped to each image, right
+        // after the page so a peek box drawn later still covers them.
+        for k in &p.keep {
+            let area = RectF { x: rect.x + k.x * s, y: rect.y + k.y * s, w: k.w * s, h: k.h * s };
+            let Some(area) = intersect(area, clip) else { continue };
+            for i in first..out.placed.len() {
+                let t = out.placed[i];
+                if t.recolor && intersect(t.dest, area).is_some() {
+                    out.placed.push(Placed { clip: area, recolor: false, ..t });
+                }
+            }
+        }
     }
     out
+}
+
+fn intersect(a: RectF, b: RectF) -> Option<RectF> {
+    let (x0, y0) = (a.x.max(b.x), a.y.max(b.y));
+    let (x1, y1) = ((a.x + a.w).min(b.x + b.w), (a.y + a.h).min(b.y + b.h));
+    (x1 > x0 && y1 > y0).then_some(RectF { x: x0, y: y0, w: x1 - x0, h: y1 - y0 })
 }
 
 #[cfg(test)]

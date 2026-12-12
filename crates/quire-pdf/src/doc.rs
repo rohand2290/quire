@@ -186,8 +186,13 @@ impl PdfDoc {
 
     /// Where raster images are drawn on the page (displayed points).
     pub fn image_rects(&self, i: PageIndex) -> Vec<RectF> {
-        let _ = i;
-        vec![]
+        let Ok(page) = self.page(i) else { return vec![] };
+        // SAFETY: a plain getter; the CGPDFPage lives as long as the PDFPage.
+        let Some(cg) = (unsafe { page.pageRef() }) else { return vec![] };
+        crate::images::image_bounds(&cg)
+            .into_iter()
+            .map(|(x, y, w, h)| Self::to_display(&page, CGRect::new(CGPoint::new(x, y), CGSize::new(w, h))))
+            .collect()
     }
 
     /// References on the page and their targets.

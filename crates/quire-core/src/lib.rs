@@ -7,6 +7,7 @@ pub mod app;
 pub mod commands;
 mod highlights;
 mod hints;
+mod images;
 mod input;
 pub mod layout;
 mod nav;
