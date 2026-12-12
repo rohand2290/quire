@@ -15,6 +15,8 @@ pub struct Gpu {
     text_pipeline: wgpu::RenderPipeline,
     bind_layout: wgpu::BindGroupLayout,
     sampler: wgpu::Sampler,
+    recolor_buf: wgpu::Buffer,
+    recolor_bind: wgpu::BindGroup,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -186,8 +188,39 @@ impl Gpu {
                 },
             ],
         });
+        let recolor_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("recolor"),
+            entries: &[wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Uniform,
+                    has_dynamic_offset: false,
+                    min_binding_size: None,
+                },
+                count: None,
+            }],
+        });
+        let recolor_buf = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("recolor"),
+            size: std::mem::size_of::<recolor::RecolorUniforms>() as u64,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let off = recolor::Recolor { mode: recolor::Mode::Off, dark: [0.0; 3], light: [1.0; 3], gamma: 1.0 };
+        queue.write_buffer(&recolor_buf, 0, bytemuck::bytes_of(&off.uniforms()));
+        let recolor_bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("recolor"),
+            layout: &recolor_layout,
+            entries: &[wgpu::BindGroupEntry { binding: 0, resource: recolor_buf.as_entire_binding() }],
+        });
         let page_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("page"),
+            bind_group_layouts: &[Some(&bind_layout), Some(&recolor_layout)],
+            immediate_size: 0,
+        });
+        let text_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("text"),
             bind_group_layouts: &[Some(&bind_layout)],
             immediate_size: 0,
         });
@@ -237,7 +270,7 @@ impl Gpu {
                 label: "text",
                 shader: &text_shader,
                 entries: ("vs_text", "fs_text"),
-                layout: &page_layout,
+                layout: &text_layout,
                 vertex: wgpu::VertexBufferLayout {
                     array_stride: std::mem::size_of::<TextVertex>() as u64,
                     step_mode: wgpu::VertexStepMode::Vertex,
@@ -254,7 +287,19 @@ impl Gpu {
             min_filter: wgpu::FilterMode::Linear,
             ..Default::default()
         });
-        Ok(Self { instance, adapter, device, queue, page_pipeline, rect_pipeline, text_pipeline, bind_layout, sampler })
+        Ok(Self {
+            instance,
+            adapter,
+            device,
+            queue,
+            page_pipeline,
+            rect_pipeline,
+            text_pipeline,
+            bind_layout,
+            sampler,
+            recolor_buf,
+            recolor_bind,
+        })
     }
 
     fn vertex_buffer(&self, label: &str, bytes: &[u8]) -> Option<wgpu::Buffer> {
@@ -273,7 +318,7 @@ impl Gpu {
 
     /// Recolor settings for every page tile drawn from now on.
     pub fn set_recolor(&self, u: &recolor::RecolorUniforms) {
-        let _ = u;
+        self.queue.write_buffer(&self.recolor_buf, 0, bytemuck::bytes_of(u));
     }
 
     /// One render pass: clear to `clear` (linear RGBA), then draw the scene bottom to top.
@@ -327,6 +372,7 @@ impl Gpu {
             }
             if let Some(buf) = &tile_buf {
                 pass.set_pipeline(&self.page_pipeline);
+                pass.set_bind_group(1, &self.recolor_bind, &[]);
                 pass.set_vertex_buffer(0, buf.slice(..));
                 for (i, q) in scene.tiles.iter().enumerate() {
                     pass.set_bind_group(0, &q.texture.bind_group, &[]);
