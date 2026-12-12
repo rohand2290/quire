@@ -65,6 +65,15 @@ pub enum Fit {
     Page,
 }
 
+/// How pages are arranged in rows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum Layout {
+    #[default]
+    Single,
+    /// Two pages per row; with `first_alone`, page 1 sits alone (a book's cover).
+    Dual { first_alone: bool },
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct View {
     pub doc: DocId,
@@ -74,6 +83,7 @@ pub struct View {
     /// 1.0 = 100 %: one PDF point per logical pixel.
     pub zoom: f32,
     pub fit: Fit,
+    pub layout: Layout,
     /// Logical px.
     pub viewport: (f32, f32),
     /// Backing scale factor (2.0 on Retina).

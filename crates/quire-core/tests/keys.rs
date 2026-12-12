@@ -554,3 +554,55 @@ fn theme_completes_builtin_names() {
     keys(&mut app, "<Esc>:theme so<Tab>");
     assert_eq!(app.input_text(), Some(":theme solarized-light"));
 }
+
+// --- Two-page mode ---
+
+fn quads(app: &App) -> Vec<(u32, f32, f32)> {
+    app.frame().pages.iter().map(|q| (q.page, q.rect.x, q.rect.y)).collect()
+}
+
+#[test]
+fn d_puts_pages_side_by_side_and_back() {
+    let mut app = app();
+    keys(&mut app, "d");
+    assert_eq!(app.focused_view().unwrap().layout, quire_core::Layout::Dual { first_alone: false });
+    let q = quads(&app);
+    assert_eq!(q[0].2, q[1].2, "pages 1 and 2 share a row: {q:?}");
+    assert!(q[1].1 > q[0].1);
+    // Fit width now fits the row: two pages and one gap in 612 px.
+    assert!((zoom(&app) - 611.0 / 1224.0).abs() < 1e-4, "{}", zoom(&app));
+    keys(&mut app, "d");
+    assert_eq!(app.focused_view().unwrap().layout, quire_core::Layout::Single);
+    assert_eq!(zoom(&app), 1.0);
+}
+
+#[test]
+fn page_keys_move_by_rows_in_two_page_mode() {
+    let mut app = app();
+    keys(&mut app, "dJ");
+    assert!(right(&app).starts_with("[3/10]"), "{}", right(&app));
+    keys(&mut app, "2J");
+    assert!(right(&app).starts_with("[7/10]"), "{}", right(&app));
+    keys(&mut app, "K");
+    assert!(right(&app).starts_with("[5/10]"), "{}", right(&app));
+    keys(&mut app, "4G");
+    assert!(right(&app).starts_with("[3/10]"), "page 4 is in the row starting at 3: {}", right(&app));
+}
+
+#[test]
+fn first_page_alone_puts_the_cover_on_its_own_row() {
+    let (mut app, _) = app_rc("set first-page-alone true");
+    keys(&mut app, "d");
+    let q = quads(&app);
+    assert!(q[1].2 > q[0].2, "page 2 starts the second row: {q:?}");
+    keys(&mut app, "J");
+    assert!(right(&app).starts_with("[2/10]"));
+}
+
+#[test]
+fn two_page_mode_keeps_the_reading_position() {
+    let mut app = app();
+    keys(&mut app, "5G");
+    keys(&mut app, "d");
+    assert!(right(&app).starts_with("[5/10]"), "{}", right(&app));
+}

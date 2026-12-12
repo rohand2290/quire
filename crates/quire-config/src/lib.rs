@@ -82,6 +82,7 @@ pub static OPTIONS: &[OptionSpec] = &[
     opt("adjust-open", Kind::Choice(&["none", "width", "page", "text"]), "width", "Fit mode for new documents"),
     opt("keymap-timeout", Kind::Int { min: 0, max: 10000 }, "1000", "ms before an ambiguous key prefix fires"),
     opt("statusbar-visible", B, "true", "Show the statusbar"),
+    opt("first-page-alone", B, "false", "In two-page mode, page 1 sits alone (a book's cover)"),
     opt("n-completion-items", Kind::Int { min: 1, max: 100 }, "15", "Completion list height in lines"),
     opt("recolor", B, "false", "Recolor pages"),
     opt("recolor-darkcolor", C, "#ebdbb2", "Ink becomes this"),

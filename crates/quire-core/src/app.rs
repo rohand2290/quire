@@ -195,6 +195,7 @@ impl App {
                     scroll: (0.0, 0.0),
                     zoom: 1.0,
                     fit: self.settings.adjust_open,
+                    layout: crate::Layout::Single,
                     viewport: self.page_area(),
                     scale: self.scale,
                     pinching: false,

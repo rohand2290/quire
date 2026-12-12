@@ -24,6 +24,8 @@ pub struct DocLayout {
     pub pages: Vec<[f64; 4]>,
     pub width: f64,
     pub height: f64,
+    /// Index of the first page of each row.
+    pub rows: Vec<usize>,
 }
 
 impl DocLayout {
@@ -39,7 +41,20 @@ impl DocLayout {
             out.push([(width - w) / 2.0, y, w, h]);
             y += h;
         }
-        Self { pages: out, width, height: y }
+        let rows = (0..out.len()).collect();
+        Self { pages: out, width, height: y, rows }
+    }
+
+    /// Pages in rows per `layout`: within a row, side by side `padding` apart, top-aligned
+    /// and centered as a group on the widest row.
+    pub fn with(pages: &[PageInfo], zoom: f64, padding: f64, layout: crate::Layout) -> Self {
+        let _ = layout;
+        Self::new(pages, zoom, padding)
+    }
+
+    /// The row holding `page`.
+    pub fn row_of(&self, page: usize) -> usize {
+        self.rows.partition_point(|&start| start <= page).saturating_sub(1)
     }
 
     /// Index of the page at document-space `y`: the page whose box, plus the gap below it,
@@ -106,6 +121,52 @@ mod tests {
         assert_eq!(l.page_at_y(110.0), 1);
         assert_eq!(l.page_at_y(229.0), 2);
         assert_eq!(l.page_at_y(10_000.0), 2);
+    }
+
+    use crate::Layout;
+
+    #[test]
+    fn dual_puts_pages_side_by_side_in_rows() {
+        let p = [page(100.0, 200.0), page(100.0, 200.0), page(100.0, 200.0)];
+        let l = DocLayout::with(&p, 1.0, 10.0, Layout::Dual { first_alone: false });
+        assert_eq!(l.width, 210.0);
+        assert_eq!(l.pages, vec![[0.0, 0.0, 100.0, 200.0], [110.0, 0.0, 100.0, 200.0], [55.0, 210.0, 100.0, 200.0]]);
+        assert_eq!(l.height, 410.0);
+        assert_eq!(l.rows, vec![0, 2]);
+    }
+
+    #[test]
+    fn dual_with_first_alone_starts_pairs_at_page_two() {
+        let p = vec![page(100.0, 200.0); 4];
+        let l = DocLayout::with(&p, 1.0, 0.0, Layout::Dual { first_alone: true });
+        assert_eq!(l.rows, vec![0, 1, 3]);
+        assert_eq!(l.pages[0], [50.0, 0.0, 100.0, 200.0]);
+        assert_eq!(l.pages[1][1], l.pages[2][1]);
+        assert_eq!(l.row_of(2), 1);
+        assert_eq!(l.row_of(3), 2);
+    }
+
+    #[test]
+    fn rows_are_as_tall_as_their_tallest_page() {
+        let p = [page(100.0, 100.0), page(100.0, 300.0), page(100.0, 100.0)];
+        let l = DocLayout::with(&p, 1.0, 0.0, Layout::Dual { first_alone: false });
+        assert_eq!(l.pages[2][1], 300.0);
+    }
+
+    #[test]
+    fn page_at_y_gives_the_first_page_of_the_row() {
+        let p = vec![page(100.0, 200.0); 4];
+        let l = DocLayout::with(&p, 1.0, 0.0, Layout::Dual { first_alone: false });
+        assert_eq!(l.page_at_y(50.0), 0);
+        assert_eq!(l.page_at_y(250.0), 2);
+    }
+
+    #[test]
+    fn single_layout_is_one_page_per_row() {
+        let p = vec![page(100.0, 200.0); 3];
+        let l = DocLayout::with(&p, 1.0, 1.0, Layout::Single);
+        assert_eq!(l, DocLayout::new(&p, 1.0, 1.0));
+        assert_eq!(l.rows, vec![0, 1, 2]);
     }
 
     #[test]
