@@ -10,6 +10,14 @@ use quire_input::{Binding, KeyPress, Keymap, Mode};
 /// Built-in bindings, applied before the user's rc.
 pub const DEFAULT_RC: &str = include_str!("../../../assets/default.quirerc");
 
+/// Built-in themes by name, sorted: rc files of `set` lines.
+pub static THEMES: &[(&str, &str)] = &[];
+
+/// A built-in theme's rc text.
+pub fn builtin_theme(name: &str) -> Option<&'static str> {
+    THEMES.iter().find(|t| t.0 == name).map(|t| t.1)
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum Value {
     Bool(bool),

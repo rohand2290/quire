@@ -308,3 +308,54 @@ fn errors_without_a_file_show_just_the_message() {
     let e = ParseError { file: PathBuf::new(), line: 0, msg: "bad".into() };
     assert_eq!(e.to_string(), "bad");
 }
+
+#[test]
+fn builtin_themes_parse_cleanly_and_set_the_main_colors() {
+    let names: Vec<_> = THEMES.iter().map(|t| t.0).collect();
+    assert_eq!(names, vec!["gruvbox-dark", "nord", "paper", "solarized-light"]);
+    for (name, text) in THEMES {
+        let p = parse_text(text, Path::new(name), None);
+        assert!(p.errors.is_empty(), "{name}: {:?}", p.errors);
+        let set: Vec<_> = p
+            .directives
+            .iter()
+            .filter_map(|d| match d {
+                Directive::Set { name, .. } => Some(name.as_str()),
+                _ => None,
+            })
+            .collect();
+        for opt in [
+            "default-bg",
+            "statusbar-bg",
+            "statusbar-fg",
+            "inputbar-bg",
+            "completion-highlight-bg",
+            "recolor-darkcolor",
+            "recolor-lightcolor",
+        ] {
+            assert!(set.contains(&opt), "{name} does not set {opt}");
+        }
+        assert!(builtin_theme(name).is_some());
+    }
+    assert!(builtin_theme("nope").is_none());
+}
+
+#[test]
+fn including_a_missing_themes_file_uses_the_builtin_theme() {
+    let d = tmpdir("theme-fallback");
+    std::fs::write(d.join("quirerc"), "include themes/nord\nset scroll-step 7\n").unwrap();
+    let l = load(&d.join("quirerc"), None);
+    assert!(l.errors.is_empty(), "{:?}", l.errors);
+    assert_eq!(l.config.color("default-bg"), parse_color("#2e3440").unwrap());
+    assert_eq!(l.config.int("scroll-step"), 7);
+}
+
+#[test]
+fn a_themes_file_on_disk_wins_over_the_builtin() {
+    let d = tmpdir("theme-file");
+    std::fs::create_dir_all(d.join("themes")).unwrap();
+    std::fs::write(d.join("themes/nord"), "set default-bg \"#010203\"\n").unwrap();
+    std::fs::write(d.join("quirerc"), "include themes/nord\n").unwrap();
+    let l = load(&d.join("quirerc"), None);
+    assert_eq!(l.config.color("default-bg"), parse_color("#010203").unwrap());
+}

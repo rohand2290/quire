@@ -510,3 +510,47 @@ fn a_notification_posted_before_any_tick_asks_to_be_woken_when_it_ends() {
     app.handle(Event::Tick(t + Duration::from_millis(2001)));
     assert_eq!(app.notification(), None);
 }
+
+// --- Recolor and themes ---
+
+#[test]
+fn ctrl_r_toggles_recoloring_and_the_statusbar_shows_r() {
+    let mut app = app();
+    assert!(!app.config.bool("recolor"));
+    keys(&mut app, "<C-r>");
+    assert!(app.config.bool("recolor"));
+    assert!(right(&app).ends_with("[R]"), "{:?}", right(&app));
+    keys(&mut app, "<C-r>");
+    assert!(!app.config.bool("recolor"));
+    assert!(!right(&app).contains("[R]"));
+}
+
+#[test]
+fn theme_command_applies_a_builtin_theme() {
+    let mut app = app();
+    keys(&mut app, ":theme nord<CR>");
+    assert_eq!(app.notification(), None);
+    assert_eq!(app.config.color("default-bg"), quire_config::parse_color("#2e3440").unwrap());
+    keys(&mut app, ":theme paper<CR>");
+    assert_eq!(app.config.color("default-bg"), quire_config::parse_color("#e8e4d8").unwrap());
+}
+
+#[test]
+fn unknown_theme_is_an_error_and_changes_nothing() {
+    let mut app = app();
+    let before = app.config.clone();
+    keys(&mut app, ":theme nope<CR>");
+    assert!(app.notification().unwrap().0.contains("nope"));
+    assert_eq!(app.config, before);
+}
+
+#[test]
+fn theme_completes_builtin_names() {
+    let mut app = app();
+    keys(&mut app, ":theme <Tab>");
+    let (rows, _) = app.completion().unwrap();
+    let names: Vec<_> = rows.into_iter().map(|r| r.0).collect();
+    assert_eq!(names, vec!["gruvbox-dark", "nord", "paper", "solarized-light"]);
+    keys(&mut app, "<Esc>:theme so<Tab>");
+    assert_eq!(app.input_text(), Some(":theme solarized-light"));
+}
