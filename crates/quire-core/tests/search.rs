@@ -160,3 +160,24 @@ fn n_without_a_search_says_so() {
     keys(&mut app, "n");
     assert!(app.notification().is_some_and(|(_, e)| e));
 }
+
+#[test]
+fn wrapping_around_shows_a_warning() {
+    let mut app = app();
+    searched(&mut app, "/");
+    keys(&mut app, "nn");
+    assert!(app.notification().is_none());
+    keys(&mut app, "n");
+    assert_eq!(app.notification_level(), Some(quire_core::Level::Warning));
+    assert!(app.notification().unwrap().0.contains("top"), "{:?}", app.notification());
+    let bg = config("").color("notification-warning-bg");
+    assert!(app.frame().ui.iter().any(|i| matches!(i, Item::Rect { color, .. } if *color == bg)));
+}
+
+#[test]
+fn wrapping_backward_says_bottom() {
+    let mut app = app();
+    searched(&mut app, "/");
+    keys(&mut app, "N");
+    assert!(app.notification().unwrap().0.contains("bottom"), "{:?}", app.notification());
+}

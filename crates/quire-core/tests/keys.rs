@@ -732,3 +732,15 @@ fn adjust_open_text_fits_text_width_once_bounds_arrive() {
     assert_eq!(app.focused_view().unwrap().fit, Fit::TextWidth);
     assert!(zoom(&app) > 1.2);
 }
+
+#[test]
+fn the_window_title_is_the_path_or_the_file_name() {
+    let (mut app, _) = app_rc("");
+    assert_eq!(app.window_title(), "~/papers/doc.pdf");
+    app.handle(Event::Command {
+        name: "set".into(),
+        args: vec!["window-title-basename".into(), "true".into()],
+        count: None,
+    });
+    assert_eq!(app.window_title(), "doc.pdf");
+}

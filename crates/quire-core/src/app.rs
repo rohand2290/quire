@@ -197,6 +197,15 @@ impl App {
         self.picker.as_ref().map(|p| (p.line(), p.rows(), p.selected))
     }
 
+    pub fn notification_level(&self) -> Option<crate::Level> {
+        None
+    }
+
+    /// The window title: the path (with `~`), or the file name with `window-title-basename`.
+    pub fn window_title(&self) -> String {
+        String::new()
+    }
+
     /// Marks set in the focused document, by letter.
     pub fn marks(&self) -> Vec<(char, crate::Pos)> {
         let Some(v) = self.focused_view() else { return vec![] };

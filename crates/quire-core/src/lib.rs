@@ -17,6 +17,14 @@ pub mod tiles;
 pub use app::{App, Settings};
 pub use quire_input::{Key, KeyPress, Mods};
 
+/// How loud a notification is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Level {
+    Info,
+    Warning,
+    Error,
+}
+
 /// What keys do right now.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mode {
