@@ -1,7 +1,7 @@
 //! Draws through the real pipelines into an offscreen texture and reads the pixels back.
 
 use quire_core::RectF;
-use quire_gpu::{Gpu, PageQuad, PageTexture, Scene};
+use quire_gpu::{Gpu, PageQuad, PageTexture, Scene, TextQuad};
 
 const W: u32 = 64;
 const H: u32 = 32;
@@ -62,7 +62,12 @@ fn page_quad_draws_texture_over_clear_color() {
     // A 2 x 1 texture: red on the left, green on the right.
     let tex = PageTexture::upload(&gpu, 2, 1, &[255, 0, 0, 255, 0, 255, 0, 255]);
     let quads = [PageQuad { texture: &tex, dest: RectF { x: 0.0, y: 0.0, w: 32.0, h: 32.0 } }];
-    gpu.draw(&view, (W as f32, H as f32), [0.0, 0.0, 1.0, 1.0], &Scene { under: &[], tiles: &quads });
+    gpu.draw(
+        &view,
+        (W as f32, H as f32),
+        [0.0, 0.0, 1.0, 1.0],
+        &Scene { under: &[], tiles: &quads, ..Default::default() },
+    );
 
     let rgba = read_back(&gpu, &target);
     assert_eq!(px(&rgba, 2, 16), [255, 0, 0, 255], "left of quad is the texture's red texel");
@@ -78,9 +83,44 @@ fn solid_rects_draw_under_tiles() {
     // A white page background over the whole right half, and a red tile over its left half.
     let under = [(RectF { x: 32.0, y: 0.0, w: 32.0, h: 32.0 }, [1.0, 1.0, 1.0, 1.0])];
     let quads = [PageQuad { texture: &tex, dest: RectF { x: 32.0, y: 0.0, w: 16.0, h: 32.0 } }];
-    gpu.draw(&view, (W as f32, H as f32), [0.0, 0.0, 0.0, 1.0], &Scene { under: &under, tiles: &quads });
+    gpu.draw(
+        &view,
+        (W as f32, H as f32),
+        [0.0, 0.0, 0.0, 1.0],
+        &Scene { under: &under, tiles: &quads, ..Default::default() },
+    );
     let rgba = read_back(&gpu, &target);
     assert_eq!(px(&rgba, 10, 16), [0, 0, 0, 255], "clear color left of the page");
     assert_eq!(px(&rgba, 40, 16), [255, 0, 0, 255], "tile drawn over the page background");
     assert_eq!(px(&rgba, 56, 16), [255, 255, 255, 255], "page background where no tile is");
+}
+
+#[test]
+fn ui_rects_draw_over_tiles() {
+    let gpu = pollster::block_on(Gpu::new(None, FORMAT)).expect("gpu");
+    let (target, view) = target(&gpu);
+    let tex = PageTexture::upload(&gpu, 1, 1, &[255, 0, 0, 255]);
+    let quads = [PageQuad { texture: &tex, dest: RectF { x: 0.0, y: 0.0, w: 64.0, h: 32.0 } }];
+    // A green bar over the bottom half.
+    let over = [(RectF { x: 0.0, y: 16.0, w: 64.0, h: 16.0 }, [0.0, 1.0, 0.0, 1.0])];
+    gpu.draw(&view, (W as f32, H as f32), [0.0; 4], &Scene { tiles: &quads, over: &over, ..Default::default() });
+    let rgba = read_back(&gpu, &target);
+    assert_eq!(px(&rgba, 10, 8), [255, 0, 0, 255], "tile above the bar");
+    assert_eq!(px(&rgba, 10, 24), [0, 255, 0, 255], "bar over the tile");
+}
+
+#[test]
+fn text_tints_its_coverage_with_its_color_over_ui_rects() {
+    let gpu = pollster::block_on(Gpu::new(None, FORMAT)).expect("gpu");
+    let (target, view) = target(&gpu);
+    // Coverage in alpha: full on the left texel, none on the right.
+    let mask = PageTexture::upload(&gpu, 2, 1, &[255, 255, 255, 255, 255, 255, 255, 0]);
+    let over = [(RectF { x: 0.0, y: 0.0, w: 64.0, h: 32.0 }, [0.0, 0.0, 1.0, 1.0])];
+    let text =
+        [TextQuad { texture: &mask, dest: RectF { x: 0.0, y: 0.0, w: 32.0, h: 32.0 }, color: [1.0, 0.0, 0.0, 1.0] }];
+    gpu.draw(&view, (W as f32, H as f32), [0.0; 4], &Scene { over: &over, text: &text, ..Default::default() });
+    let rgba = read_back(&gpu, &target);
+    assert_eq!(px(&rgba, 2, 16), [255, 0, 0, 255], "covered: the text color");
+    assert_eq!(px(&rgba, 29, 16), [0, 0, 255, 255], "uncovered: the rect shows through");
+    assert_eq!(px(&rgba, 48, 16), [0, 0, 255, 255], "outside the text quad");
 }

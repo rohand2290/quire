@@ -354,7 +354,7 @@ impl CanvasView {
                 .iter()
                 .filter_map(|(k, dest)| s.cache.peek(k).map(|texture| PageQuad { texture, dest: *dest }))
                 .collect();
-            let scene = Scene { under: &under, tiles: &tiles };
+            let scene = Scene { under: &under, tiles: &tiles, ..Default::default() };
             gpu.draw(&view, (px.0 as f32, px.1 as f32), [clear[0], clear[1], clear[2], 1.0], &scene);
             (c.missing, c.blank_pages > 0)
         });

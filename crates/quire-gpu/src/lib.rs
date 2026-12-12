@@ -37,10 +37,22 @@ struct RectVertex {
 }
 
 /// What one frame draws, bottom to top.
+#[derive(Default)]
 pub struct Scene<'a> {
     /// Solid rects (linear RGBA) under the tiles: page backgrounds.
     pub under: &'a [(RectF, [f32; 4])],
     pub tiles: &'a [PageQuad<'a>],
+    /// Solid rects over the tiles: statusbar, inputbar, completion rows, caret.
+    pub over: &'a [(RectF, [f32; 4])],
+    /// Text runs over everything.
+    pub text: &'a [TextQuad<'a>],
+}
+
+/// A rasterized text run: the texture's alpha is coverage, tinted with `color` (linear RGBA).
+pub struct TextQuad<'a> {
+    pub texture: &'a PageTexture,
+    pub dest: RectF,
+    pub color: [f32; 4],
 }
 
 /// A texture drawn into a destination rect in viewport pixels (top-left origin).
