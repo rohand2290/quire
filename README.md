@@ -63,6 +63,9 @@ quire paper.pdf          # installed by the Homebrew cask
 open -a Quire paper.pdf  # same thing, without the cask
 ```
 
+Run `quire` with no file, or open Quire from the Dock, and it reopens the most recent PDF
+that still exists, at the place you left it.
+
 Common keys:
 
 | Keys | Action |
@@ -121,4 +124,5 @@ CI also requires 80% line coverage on the platform-independent crates.
 
 ## License
 
-MIT or Apache-2.0, at your option.
+MIT ([LICENSE-MIT](LICENSE-MIT)) or Apache-2.0 ([LICENSE-APACHE](LICENSE-APACHE)), at your
+option.

@@ -86,7 +86,8 @@ Typed after `:`, and usable as the target of any `map` line.
 ## Options
 
 Set with `set <option> <value>` in the rc or at `:`. Colors are `#rrggbb`, `#rrggbbaa` or
-`rgba(r,g,b,a)`. Options marked with a milestone are parsed now and take effect then.
+`rgba(r,g,b,a)`. Options marked "not used yet" are parsed and checked, but nothing reads
+them yet.
 
 | Option | Type | Default | Meaning |
 | --- | --- | --- | --- |
@@ -110,6 +111,7 @@ Set with `set <option> <value>` in the rc or at `:`. Colors are `#rrggbb`, `#rrg
 | `cache-size` | int 64..65536 | `512` | Tile cache in MB (at launch) |
 | `reload-debounce` | int 0..10000 | `150` | ms of quiet before auto-reload |
 | `use-page-labels` | bool | `true` | Use the PDF's page labels |
+| `selection-clipboard` | `clipboard`\|`none` | `clipboard` | Where selections are copied (not used yet) |
 | `window-title-basename` | bool | `false` | Window title shows the file name only, not the path |
 | `window-buttons-visible` | bool | `true` | Show the close, minimize and zoom buttons |
 | `window-titlebar-visible` | bool | `false` | Show the title bar with the file's path; when off, the page fills the window and the buttons float over it |
@@ -134,11 +136,11 @@ Set with `set <option> <value>` in the rc or at `:`. Colors are `#rrggbb`, `#rrg
 | `highlight-color` | color | `rgba(250,189,47,0.5)` | Search match, hint label background |
 | `highlight-active-color` | color | `rgba(254,128,25,0.5)` | Current search match |
 | `highlight-fg` | color | `#1d2021` | Hint label text |
-| `selection-color` | color | `rgba(69,133,136,0.4)` | Text selection (M4) |
-| `index-bg` | color | `#1d2021` | Outline background (M4) |
-| `index-fg` | color | `#ebdbb2` | Outline text (M4) |
-| `index-active-bg` | color | `#458588` | Selected outline entry (M4) |
-| `index-active-fg` | color | `#ebdbb2` | Selected outline entry text (M4) |
+| `selection-color` | color | `rgba(69,133,136,0.4)` | Text selection (not used yet) |
+| `index-bg` | color | `#1d2021` | Outline background (not used yet) |
+| `index-fg` | color | `#ebdbb2` | Outline text (not used yet) |
+| `index-active-bg` | color | `#458588` | Selected outline entry (not used yet) |
+| `index-active-fg` | color | `#ebdbb2` | Selected outline entry text (not used yet) |
 | `ruler-color` | color | `rgba(250,189,47,0.25)` | Tint on the reading ruler's line |
 | `ruler-dim` | number 0.0..1.0 | `0.5` | How dark the page outside the ruler gets |
 
