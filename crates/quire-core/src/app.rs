@@ -313,7 +313,10 @@ impl App {
                     changed = true;
                 }
                 Some(_) => {}
-                None => n.until = Some(t + NOTIFICATION_TIME),
+                None => {
+                    n.until = Some(t + NOTIFICATION_TIME);
+                    fx.push(Effect::WakeAfter(NOTIFICATION_TIME));
+                }
             }
         }
         changed
