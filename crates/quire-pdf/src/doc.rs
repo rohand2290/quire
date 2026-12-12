@@ -113,6 +113,12 @@ impl PdfDoc {
         Some(Self::to_display(&page, r))
     }
 
+    /// The page's link annotations in displayed coordinates.
+    pub fn links(&self, i: PageIndex) -> Vec<quire_core::Link> {
+        let _ = i;
+        vec![]
+    }
+
     /// Every match of `query` in document order, as (page, displayed rect). Smart case: a
     /// query with no capitals ignores case.
     pub fn find(&self, query: &str) -> Vec<(PageIndex, RectF)> {

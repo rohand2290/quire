@@ -194,3 +194,27 @@ fn find_on_rotated_pages_stays_inside_the_displayed_page() {
         );
     }
 }
+
+#[test]
+fn links_read_internal_targets_and_urls() {
+    use quire_core::LinkTarget;
+    let doc = open("text-paper.pdf");
+    let links: Vec<_> = (0..doc.page_count()).flat_map(|p| doc.links(p).into_iter().map(move |l| (p, l))).collect();
+    let internal: Vec<_> = links.iter().filter(|(_, l)| matches!(l.target, LinkTarget::Page { .. })).collect();
+    assert!(internal.len() >= 2, "@fig-plot and @method: {links:?}");
+    for (_, l) in &internal {
+        let LinkTarget::Page { page, y } = l.target else { unreachable!() };
+        assert!(page < doc.page_count());
+        assert!(y.is_none_or(|y| (0.0..=792.0).contains(&y)), "{y:?}");
+    }
+    assert!(links.iter().any(|(_, l)| l.target == LinkTarget::Url("https://example.com/quire".into())), "{links:?}");
+    for (p, l) in &links {
+        let info = doc.page_info(*p).unwrap();
+        assert!(l.rect.x >= 0.0 && l.rect.y >= 0.0 && l.rect.x + l.rect.w <= info.width + 0.5, "{l:?}");
+    }
+}
+
+#[test]
+fn pages_without_links_have_none() {
+    assert!(open("scanned-pset.pdf").links(0).is_empty());
+}

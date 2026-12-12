@@ -379,7 +379,7 @@ impl CanvasView {
                     self.send(Event::TextBounds { doc, bounds });
                 }
                 Effect::Search { doc, query } => self.search(doc, query),
-                Effect::RequestTiles(_) | Effect::Redraw => {}
+                Effect::RequestTiles(_) | Effect::Redraw | Effect::FindLinks { .. } | Effect::OpenUrl(_) => {}
             }
         }
     }

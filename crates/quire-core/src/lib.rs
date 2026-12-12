@@ -52,6 +52,24 @@ pub struct OutlineItem {
     pub children: Vec<OutlineItem>,
 }
 
+/// Where a link goes.
+#[derive(Clone, Debug, PartialEq)]
+pub enum LinkTarget {
+    /// A page of this document; `y` in displayed points from the page top, when given.
+    Page {
+        page: PageIndex,
+        y: Option<f32>,
+    },
+    Url(String),
+}
+
+/// A link annotation: where it sits on its page (displayed points) and where it goes.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Link {
+    pub rect: RectF,
+    pub target: LinkTarget,
+}
+
 /// An open document as the core sees it: sizes only, no PDFKit objects.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Document {
@@ -170,6 +188,11 @@ pub enum Event {
         query: String,
         hits: Vec<(PageIndex, RectF)>,
     },
+    /// The links on pages the core asked about with `FindLinks`.
+    Links {
+        doc: DocId,
+        links: Vec<(PageIndex, Vec<Link>)>,
+    },
     /// Something the shell did for this window failed (`:open` of a missing file).
     Error(String),
     /// The current time. The shell sends one before each key press and when a `WakeAfter`
@@ -210,6 +233,13 @@ pub enum Effect {
         doc: DocId,
         query: String,
     },
+    /// Read these pages' links and answer with `Event::Links`.
+    FindLinks {
+        doc: DocId,
+        pages: Vec<PageIndex>,
+    },
+    /// Open a web link in the default browser.
+    OpenUrl(String),
     /// Read the rc file again (`:source`).
     SourceConfig,
     ToggleFullscreen,

@@ -275,6 +275,7 @@ impl App {
             Event::Error(e) => self.notify_error(e, &mut fx),
             Event::DocReloaded { old, doc } => self.reload(old, doc, &mut fx),
             Event::SearchResults { doc, query, hits } => self.search_results(doc, &query, hits, &mut fx),
+            Event::Links { .. } => {}
             Event::TextBounds { doc, bounds } => {
                 for (p, b) in bounds {
                     self.text_bounds.insert((doc, p), b);
