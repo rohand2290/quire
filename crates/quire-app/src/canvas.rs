@@ -12,6 +12,7 @@ use objc2_app_kit::{NSApplication, NSEvent, NSEventModifierFlags, NSEventPhase, 
 use objc2_foundation::{NSObject, NSRect, NSRunLoop, NSRunLoopCommonModes, NSSize};
 use objc2_quartz_core::{CADisplayLink, CAFrameRateRange};
 use quire_core::{App, DocId, Document, Effect, Event, RectF, TileKey};
+use quire_gpu::recolor::{Mode, Recolor};
 use quire_gpu::{Gpu, PageQuad, Scene, TextQuad};
 use quire_input::{KeyPress, Mods};
 use quire_render::compose::compose;
@@ -36,6 +37,21 @@ fn device(r: [f32; 4], s: f32) -> RectF {
     let (x0, y0) = ((r[0] * s).round(), (r[1] * s).round());
     let (x1, y1) = (((r[0] + r[2]) * s).round(), ((r[1] + r[3]) * s).round());
     RectF { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }
+}
+
+/// The page shader's settings from the recolor options.
+fn recolor_settings(c: &quire_config::Config) -> Recolor {
+    let mode = match (c.bool("recolor"), c.bool("recolor-keephue")) {
+        (false, _) => Mode::Off,
+        (true, false) => Mode::Plain,
+        (true, true) => Mode::KeepHue,
+    };
+    Recolor::from_srgb(
+        mode,
+        c.color("recolor-darkcolor"),
+        c.color("recolor-lightcolor"),
+        c.float("recolor-gamma") as f32,
+    )
 }
 
 /// Send a tick to every window: a key timeout or a notification may have come due.
@@ -430,6 +446,13 @@ impl CanvasView {
         };
         let view = surface_tex.texture.create_view(&Default::default());
         let clear = linear(st.app.config.color("default-bg"));
+        let rc = recolor_settings(&st.app.config);
+        gpu.set_recolor(&rc.uniforms());
+        // Blank page backgrounds are paper: recolored paper when recoloring.
+        let paper = match rc.mode {
+            Mode::Off => [1.0, 1.0, 1.0, 1.0],
+            _ => [rc.light[0], rc.light[1], rc.light[2], 1.0],
+        };
         let (over, text) = self.ui(&mut st, &frame, &gpu);
         let text_quads: Vec<TextQuad> =
             text.iter().map(|(t, dest, color)| TextQuad { texture: t, dest: *dest, color: *color }).collect();
@@ -438,7 +461,7 @@ impl CanvasView {
             for (k, _) in &c.tiles {
                 s.cache.get(k); // mark recently used
             }
-            let under: Vec<_> = c.pages.iter().map(|r| (*r, [1.0, 1.0, 1.0, 1.0])).collect();
+            let under: Vec<_> = c.pages.iter().map(|r| (*r, paper)).collect();
             let tiles: Vec<_> = c
                 .tiles
                 .iter()
