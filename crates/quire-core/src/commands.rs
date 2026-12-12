@@ -29,6 +29,7 @@ pub static COMMANDS: &[(&str, CommandFn, &str)] = &[
     ("open", cmd_open, "open <path>"),
     ("open_recent", cmd_open_recent, "pick a recent file or a PDF in this folder"),
     ("page", cmd_page, "page <n>"),
+    ("peek", cmd_peek, "label the references on screen; type a label to preview its target"),
     ("quit", cmd_quit, "quit"),
     ("recolor", cmd_recolor, "toggle page recoloring"),
     ("rotate", cmd_rotate, "rotate pages 90 degrees clockwise"),
@@ -284,6 +285,10 @@ fn cmd_search(app: &mut App, args: &[String], count: Option<u32>) -> Out {
 
 fn cmd_follow(app: &mut App, _args: &[String], _count: Option<u32>) -> Out {
     Ok(app.start_hints())
+}
+
+fn cmd_peek(app: &mut App, _args: &[String], _count: Option<u32>) -> Out {
+    Ok(app.start_peek_hints())
 }
 
 fn cmd_toggle_index(app: &mut App, _args: &[String], _count: Option<u32>) -> Out {

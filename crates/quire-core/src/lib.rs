@@ -11,6 +11,7 @@ mod input;
 pub mod layout;
 mod nav;
 mod panes;
+mod peek;
 mod persist;
 mod picker;
 mod ruler;

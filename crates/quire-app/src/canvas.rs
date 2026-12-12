@@ -131,6 +131,7 @@ define_class!(
         fn did_move_to_window(&self) {
             // SAFETY: forwarding to NSView's implementation.
             let _: () = unsafe { msg_send![super(self), viewDidMoveToWindow] };
+            self.track_mouse();
             let hz = self.window().and_then(|w| w.screen()).map(|s| s.maximumFramesPerSecond()).unwrap_or(60);
             if let Ok(mut st) = self.ivars().state.try_borrow_mut()
                 && let Some(b) = st.bench.as_mut()
@@ -156,6 +157,18 @@ define_class!(
                 }
                 // SAFETY: forwarding to NSResponder's implementation with the same event.
                 None => unsafe { msg_send![super(self), keyDown: ev] },
+            }
+        }
+
+        #[unsafe(method(mouseMoved:))]
+        fn mouse_moved(&self, ev: &NSEvent) {
+            self.send_hover(ev.locationInWindow(), ev.modifierFlags());
+        }
+
+        #[unsafe(method(flagsChanged:))]
+        fn flags_changed(&self, ev: &NSEvent) {
+            if let Some(w) = self.window() {
+                self.send_hover(w.mouseLocationOutsideOfEventStream(), ev.modifierFlags());
             }
         }
 
@@ -332,6 +345,34 @@ impl CanvasView {
 
     /// The key press for a key-down, or None to let AppKit have it: keys Quire has no name
     /// for, and Command shortcuts the keymap does not use (they belong to the menus).
+    /// Pointer moves for Cmd-hover reference peek, once per view.
+    fn track_mouse(&self) {
+        use objc2_app_kit::{NSTrackingArea, NSTrackingAreaOptions};
+        if !self.trackingAreas().is_empty() {
+            return;
+        }
+        let opts = NSTrackingAreaOptions::MouseMoved
+            | NSTrackingAreaOptions::ActiveInKeyWindow
+            | NSTrackingAreaOptions::InVisibleRect;
+        // SAFETY: the view owns the area and outlives it; InVisibleRect ignores the rect.
+        let area = unsafe {
+            NSTrackingArea::initWithRect_options_owner_userInfo(
+                objc2::AllocAnyThread::alloc(),
+                self.bounds(),
+                opts,
+                Some(self),
+                None,
+            )
+        };
+        self.addTrackingArea(&area);
+    }
+
+    fn send_hover(&self, in_window: objc2_foundation::NSPoint, flags: objc2_app_kit::NSEventModifierFlags) {
+        let p = self.convertPoint_fromView(in_window, None);
+        let cmd = flags.contains(objc2_app_kit::NSEventModifierFlags::Command);
+        self.send(Event::Hover { at: (p.x as f32, p.y as f32), cmd });
+    }
+
     fn key_press(&self, ev: &NSEvent) -> Option<KeyPress> {
         let f = ev.modifierFlags();
         let mods = Mods {
@@ -460,7 +501,12 @@ impl CanvasView {
                     Ok(()) => self.send(Event::Message(format!("highlights written to {}", path.display()))),
                     Err(e) => self.send(Event::Error(format!("{}: {e}", path.display()))),
                 },
-                Effect::RequestTiles(_) | Effect::Redraw | Effect::FindRefs { .. } => {}
+                Effect::FindRefs { doc, pages } => {
+                    let refs =
+                        self.with_pdf(|pdf| pages.iter().map(|&p| (p, pdf.refs(p))).collect()).unwrap_or_default();
+                    self.send(Event::Refs { doc, refs });
+                }
+                Effect::RequestTiles(_) | Effect::Redraw => {}
             }
         }
     }

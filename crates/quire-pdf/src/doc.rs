@@ -186,8 +186,53 @@ impl PdfDoc {
 
     /// References on the page and their targets.
     pub fn refs(&self, i: PageIndex) -> Vec<quire_core::Ref> {
-        let _ = i;
-        vec![]
+        let Ok(page) = self.page(i) else { return vec![] };
+        let text = Self::page_text(&page);
+        let links = self.links(i);
+        let mut out = Vec::new();
+        let mut texts: Option<Vec<String>> = None;
+        for m in crate::refs::find_refs(&text) {
+            let Some(rect) = Self::range_rect(&page, &text, m.range.clone()) else { continue };
+            // A link annotation over the reference knows its target best.
+            let linked = links.iter().find_map(|l| match l.target {
+                quire_core::LinkTarget::Page { page, y } if overlaps(l.rect, rect) => Some((page, y)),
+                _ => None,
+            });
+            let target = match linked {
+                Some((p, y)) => {
+                    let w = self.page_info(p).map_or(612.0, |info| info.width);
+                    Some((p, RectF { x: 0.0, y: y.unwrap_or(0.0), w, h: rect.h.max(1.0) }))
+                }
+                None => {
+                    let texts = texts.get_or_insert_with(|| {
+                        (0..self.page_count())
+                            .map(|p| self.page(p).map(|pg| Self::page_text(&pg)).unwrap_or_default())
+                            .collect()
+                    });
+                    crate::refs::find_target(&m, texts, i).and_then(|(p, range)| {
+                        let pg = self.page(p).ok()?;
+                        Some((p, Self::range_rect(&pg, &texts[p as usize], range)?))
+                    })
+                }
+            };
+            out.push(quire_core::Ref { rect, text: text[m.range.clone()].to_string(), target });
+        }
+        out
+    }
+
+    fn page_text(page: &PDFPage) -> String {
+        // SAFETY: a plain getter on a live page.
+        unsafe { page.string() }.map(|s| s.to_string()).unwrap_or_default()
+    }
+
+    /// The displayed bounds of the characters at `bytes` of the page's `text`.
+    fn range_rect(page: &PDFPage, text: &str, bytes: std::ops::Range<usize>) -> Option<RectF> {
+        let start = text[..bytes.start].encode_utf16().count();
+        let len = text[bytes].encode_utf16().count();
+        // SAFETY: the range is inside the page's text, counted in UTF-16 units as NSString does.
+        let sel = unsafe { page.selectionForRange(objc2_foundation::NSRange::new(start, len)) }?;
+        let r = Self::to_display(page, unsafe { sel.boundsForPage(page) });
+        (r.w > 0.0 && r.h > 0.0).then_some(r)
     }
 
     /// Every match of `query` in document order, as (page, displayed rect). Smart case: a
@@ -268,4 +313,8 @@ impl PdfDoc {
         // SAFETY: plain getter on a live document.
         unsafe { self.doc.outlineRoot() }.map(|root| walk(self, &root)).unwrap_or_default()
     }
+}
+
+fn overlaps(a: RectF, b: RectF) -> bool {
+    a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h
 }

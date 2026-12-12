@@ -8,6 +8,7 @@ version = "0.1.0"
 license = "MIT OR Apache-2.0"
 
 [workspace.dependencies]
+regex = "1"
 sha2 = "0.10"
 rusqlite = { version = "0.44", features = ["bundled"] }
 quire-core = { path = "crates/quire-core" }

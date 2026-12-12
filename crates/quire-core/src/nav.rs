@@ -65,6 +65,8 @@ impl App {
         self.outlines.remove(&old);
         self.lines.retain(|(d, _), _| *d != old);
         self.lines_requested.retain(|(d, _)| *d != old);
+        self.refs.retain(|(d, _), _| *d != old);
+        self.refs_requested.retain(|(d, _)| *d != old);
         self.visual = None;
         self.ruler = None;
         for (i, p) in kept {

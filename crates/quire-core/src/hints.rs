@@ -11,6 +11,8 @@ pub struct Hints {
     pub typed: String,
     /// Asked the shell for links; labels come when they arrive.
     pub waiting: bool,
+    /// Labels on references (`gd`): choosing one peeks instead of following.
+    pub peek: bool,
 }
 
 /// `n` labels from `chars`: single letters when they suffice, else all of one length.
@@ -53,7 +55,7 @@ impl App {
         let missing: Vec<PageIndex> =
             self.visible_pages(i).into_iter().filter(|p| !self.links.contains_key(&(doc, *p))).collect();
         if !missing.is_empty() {
-            self.hints = Some(Hints { waiting: true, ..Default::default() });
+            self.hints = Some(Hints { waiting: true, peek: false, ..Default::default() });
             return vec![Effect::FindLinks { doc, pages: missing }];
         }
         let mut fx = vec![];
@@ -70,7 +72,7 @@ impl App {
         for (p, l) in links {
             self.links.insert((doc, p), l);
         }
-        if self.hints.as_ref().is_some_and(|h| h.waiting)
+        if self.hints.as_ref().is_some_and(|h| h.waiting && !h.peek)
             && let Some(i) = self.focused_index()
             && self.visible_pages(i).iter().all(|p| self.links.contains_key(&(doc, *p)))
         {
@@ -78,11 +80,21 @@ impl App {
         }
     }
 
-    fn show_hints(&mut self, i: usize, fx: &mut Vec<Effect>) {
+    pub(crate) fn show_hints(&mut self, i: usize, fx: &mut Vec<Effect>) {
         let doc = self.views[i].doc;
+        let peek = self.hints.as_ref().is_some_and(|h| h.peek);
+        let candidates: Vec<(PageIndex, Link)> = if peek {
+            self.peekable(i)
+        } else {
+            self.visible_pages(i)
+                .into_iter()
+                .flat_map(|p| self.links.get(&(doc, p)).into_iter().flatten().map(move |l| (p, l.clone())))
+                .collect()
+        };
         let mut found: Vec<(PageIndex, Link)> = Vec::new();
-        for p in self.visible_pages(i) {
-            for l in self.links.get(&(doc, p)).into_iter().flatten() {
+        {
+            for (p, l) in &candidates {
+                let (p, l) = (*p, l);
                 let r = self.page_rect_to_view(i, p, l.rect);
                 let v = &self.views[i];
                 if r[1] + r[3] > 0.0 && r[1] < v.viewport.1 as f64 && r[0] + r[2] > 0.0 && r[0] < v.viewport.0 as f64 {
@@ -93,14 +105,15 @@ impl App {
         found.sort_by(|a, b| (a.0, a.1.rect.y, a.1.rect.x).partial_cmp(&(b.0, b.1.rect.y, b.1.rect.x)).unwrap());
         if found.is_empty() {
             self.hints = None;
-            self.notify("no links on screen".into(), false, fx);
+            let what = if peek { "no references on screen" } else { "no links on screen" };
+            self.notify(what.into(), false, fx);
             return;
         }
         let chars: Vec<char> = self.config.str("hint-chars").chars().collect();
         let chars = if chars.len() < 2 { "asdfghjkl".chars().collect() } else { chars };
         let names = labels(found.len(), &chars);
         let labels = names.into_iter().zip(found).map(|(n, (p, l))| (n, p, l)).collect();
-        self.hints = Some(Hints { labels, typed: String::new(), waiting: false });
+        self.hints = Some(Hints { labels, typed: String::new(), waiting: false, peek });
     }
 
     /// A key while hints are up: narrow by it, follow a full label, or cancel.
@@ -113,10 +126,16 @@ impl App {
                 let matching: Vec<_> = h.labels.iter().filter(|l| l.0.starts_with(&typed)).cloned().collect();
                 match matching.as_slice() {
                     [] => self.hints = None,
-                    [(name, _, link)] if *name == typed => {
-                        let link = link.clone();
+                    [(name, page, link)] if *name == typed => {
+                        let (page, link) = (*page, link.clone());
+                        let peek = h.peek;
                         self.hints = None;
-                        self.follow(link, fx);
+                        match (peek, &link.target, self.focused_index()) {
+                            (true, LinkTarget::Page { page: tp, y }, Some(i)) => {
+                                self.open_peek(i, (page, link.rect), *tp, y.unwrap_or(0.0), false)
+                            }
+                            _ => self.follow(link, fx),
+                        }
                     }
                     _ => {}
                 }

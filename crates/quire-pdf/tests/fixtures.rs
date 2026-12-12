@@ -242,9 +242,12 @@ fn refs_find_citations_figures_equations_and_theorems_with_targets() {
     let last = doc.page_count() - 1;
     let all: Vec<(u32, quire_core::Ref)> =
         (0..doc.page_count()).flat_map(|p| doc.refs(p).into_iter().map(move |r| (p, r))).collect();
+    // A use of the reference: captions, statements and list entries match too, without a
+    // target (they would point at themselves).
     let find = |text: &str| {
         all.iter()
-            .find(|(_, r)| r.text.replace('\n', " ") == text)
+            .filter(|(_, r)| r.text.replace('\n', " ") == text)
+            .find(|(_, r)| r.target.is_some())
             .unwrap_or_else(|| panic!("{text} not in {:?}", all.iter().map(|r| &r.1.text).collect::<Vec<_>>()))
             .1
             .clone()

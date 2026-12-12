@@ -32,7 +32,7 @@ fn peeked(app: &App) -> Vec<quire_core::PageQuad> {
 fn peeking() -> App {
     let mut app = app();
     let fx = keys(&mut app, "gd");
-    assert!(fx.contains(&Effect::FindRefs { doc: 0, pages: vec![0, 1] }), "{fx:?}");
+    assert!(fx.contains(&Effect::FindRefs { doc: 0, pages: vec![0] }), "{fx:?}");
     app.handle(refs());
     let labels: Vec<_> = texts(&app).into_iter().map(|t| t.0).collect();
     assert!(labels.contains(&"a".to_string()) && labels.contains(&"s".to_string()), "{labels:?}");
@@ -62,9 +62,10 @@ fn the_box_has_a_border() {
     let app = peeking();
     let clip = peeked(&app)[0].clip;
     let c = config("").color("highlight-active-color");
-    let border = app.frame().ui.iter().any(
-        |i| matches!(i, quire_ui::Item::Rect { rect, color } if *color == c && rect[1] < clip.y && rect[2] >= clip.w),
-    );
+    // The active-match color, drawn opaque.
+    let border = app.frame().ui.iter().any(|i| {
+        matches!(i, quire_ui::Item::Rect { rect, color } if color[..3] == c[..3] && rect[1] < clip.y && rect[2] >= clip.w)
+    });
     assert!(border);
 }
 
@@ -102,7 +103,7 @@ fn escape_or_any_other_key_closes_the_box() {
 }
 
 #[test]
-fn a_reference_near_the_bottom_peeks_above_it() {
+fn the_box_never_covers_its_reference() {
     let mut app = app();
     keys(&mut app, "gd");
     app.handle(refs());
@@ -124,7 +125,7 @@ fn no_references_on_screen_says_so() {
 fn cmd_hover_over_a_reference_peeks_and_leaving_it_closes() {
     let mut app = app();
     let fx = app.handle(Event::Hover { at: (205.0, 105.0), cmd: true });
-    assert!(fx.contains(&Effect::FindRefs { doc: 0, pages: vec![0, 1] }), "{fx:?}");
+    assert!(fx.contains(&Effect::FindRefs { doc: 0, pages: vec![0] }), "{fx:?}");
     app.handle(refs());
     assert!(peeked(&app).iter().all(|q| q.page == 8) && !peeked(&app).is_empty());
     app.handle(Event::Hover { at: (205.0, 105.0), cmd: false });

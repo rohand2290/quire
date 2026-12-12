@@ -116,6 +116,11 @@ pub struct App {
     pub(crate) lines_requested: HashSet<(DocId, crate::PageIndex)>,
     pub(crate) highlights: std::collections::HashMap<DocId, Vec<crate::Highlight>>,
     pub(crate) visual: Option<crate::highlights::Visual>,
+    pub(crate) refs: std::collections::HashMap<(DocId, crate::PageIndex), Vec<crate::Ref>>,
+    pub(crate) refs_requested: HashSet<(DocId, crate::PageIndex)>,
+    pub(crate) peek: Option<crate::peek::Peek>,
+    /// A Cmd-hover waiting for the refs of the pages on screen.
+    pub(crate) hover_at: Option<(f32, f32)>,
 }
 
 /// A spot on a page, as fractions of the page's width and height, used to keep the reader's
@@ -172,6 +177,10 @@ impl App {
             lines_requested: Default::default(),
             highlights: Default::default(),
             visual: None,
+            refs: Default::default(),
+            refs_requested: Default::default(),
+            peek: None,
+            hover_at: None,
         }
     }
 
@@ -266,6 +275,19 @@ impl App {
 
     pub fn handle(&mut self, ev: Event) -> Vec<Effect> {
         let mut fx = Vec::new();
+        // The peek box's view sits after the real ones: close it before they change.
+        if matches!(
+            ev,
+            Event::Resize { .. }
+                | Event::DocOpened(_)
+                | Event::DocReloaded { .. }
+                | Event::SplitOpened(_)
+                | Event::RestoreState(_)
+                | Event::Scroll { .. }
+                | Event::Magnify { .. }
+        ) {
+            self.close_peek();
+        }
         match ev {
             Event::Resize { width, height, scale } => {
                 self.window = (width, height);
@@ -338,7 +360,8 @@ impl App {
             Event::Lines { doc, page, lines } => self.lines_arrived(doc, page, lines, &mut fx),
             Event::Highlights { doc, list } => self.highlights_arrived(doc, list),
             Event::Message(m) => self.notify(m, false, &mut fx),
-            Event::Refs { .. } | Event::Hover { .. } => {}
+            Event::Refs { doc, refs } => self.refs_arrived(doc, refs, &mut fx),
+            Event::Hover { at, cmd } => fx.extend(self.hover(at, cmd)),
             Event::Bookmarks(list) => self.bookmarks_arrived(list, &mut fx),
             Event::Files { recent, folder } => self.files_arrived(recent, folder, &mut fx),
             Event::TextBounds { doc, bounds } => {
@@ -372,8 +395,9 @@ impl App {
         }
         fx.extend(self.want_highlight_lines());
         if let Some(i) = self.focused_index() {
-            let mut wanted = self.plan(i).0;
+            let mut wanted = self.peek_tiles();
             let mut seen: HashSet<TileKey> = wanted.iter().copied().collect();
+            wanted.extend(self.plan(i).0.into_iter().filter(|k| seen.insert(*k)));
             for j in self.pane_views().into_iter().filter(|&j| j != i) {
                 wanted.extend(self.plan(j).0.into_iter().filter(|k| seen.insert(*k)));
             }
@@ -385,6 +409,10 @@ impl App {
 
     fn key(&mut self, k: quire_input::KeyPress, fx: &mut Vec<Effect>) {
         self.notification = None;
+        if self.peek.is_some() {
+            self.peek_key(k);
+            return;
+        }
         if self.mode == Mode::Command {
             if let Err(e) = self.input_key(k, fx) {
                 self.notify_error(e, fx);
@@ -559,6 +587,7 @@ impl App {
                 pages.push(q);
             }
         }
+        pages.extend(self.peek_quads());
         let rotation = self.focused_index().map_or(0, |i| self.views[i].rotation);
         Frame { viewport: self.window, scale: self.scale, pages, rotation, ui: self.ui() }
     }
@@ -569,6 +598,7 @@ impl App {
         out.extend(self.divider_items());
         out.extend(self.search_items());
         out.extend(self.hint_items());
+        out.extend(self.peek_items());
         out.extend(self.bars());
         out
     }
@@ -852,6 +882,10 @@ impl App {
     }
 
     /// Wanted tiles in priority order, and the visible pages with their sharp tiles.
+    pub(crate) fn plan_view(&self, i: usize) -> (Vec<TileKey>, Vec<PageQuad>) {
+        self.plan(i)
+    }
+
     fn plan(&self, i: usize) -> (Vec<TileKey>, Vec<PageQuad>) {
         let v = &self.views[i];
         let Some(doc) = self.doc(v.doc) else {
