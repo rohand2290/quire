@@ -10,8 +10,7 @@ regenerate by hand only when a fixture must change, and commit the result.
 | `text-paper.pdf` | `typst compile tests/fixtures/src/text-paper.typ tests/fixtures/text-paper.pdf` (typst 0.15.1) | Two-column paper with numbered headings (PDF outline), citations `[1]`-`[3]`, a figure, a table, numbered equations, a theorem, internal links and one URL link. |
 | `scanned-pset.pdf` | `python3 tests/fixtures/src/make_scan.py --pages 3 --distinct 3 --dpi 100 --noise 0 --out tests/fixtures/scanned-pset.pdf` | 3 US Letter pages, each one full-page 850 x 1100 grayscale image of text-like rows, like a scan. |
 | `labels.pdf` | `typst compile tests/fixtures/src/labels.typ tests/fixtures/labels.pdf` | 6 pages labelled i, ii, iii, then 1, 2, 3. |
-
-Still to add: `color-plots.pdf` (M3 golden images).
+| `color-plots.pdf` | `typst compile tests/fixtures/src/color-plots.typ tests/fixtures/color-plots.pdf` | 1 page: black, gray, red and blue text; a line plot with red, blue and green series on a light-gray panel; colored bars; a 60-step hue strip. Used by the recolor golden images. |
 
 The M1 scrolling benchmark uses a 500-page scan that is too large to commit. Build it locally
 (about 90 MB, 30 s) with:
