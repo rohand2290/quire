@@ -13,3 +13,7 @@ thiserror.workspace = true
 
 [dev-dependencies]
 pollster.workspace = true
+png = "0.17"
+
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+quire-pdf.workspace = true

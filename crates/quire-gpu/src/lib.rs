@@ -271,6 +271,11 @@ impl Gpu {
         Some(buf)
     }
 
+    /// Recolor settings for every page tile drawn from now on.
+    pub fn set_recolor(&self, u: &recolor::RecolorUniforms) {
+        let _ = u;
+    }
+
     /// One render pass: clear to `clear` (linear RGBA), then draw the scene bottom to top.
     pub fn draw(&self, target: &wgpu::TextureView, viewport: (f32, f32), clear: [f64; 4], scene: &Scene<'_>) {
         // Under and over rects share one buffer: under first, then over.
