@@ -5,6 +5,7 @@
 
 pub mod app;
 pub mod commands;
+mod hints;
 mod input;
 pub mod layout;
 mod nav;

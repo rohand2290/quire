@@ -54,6 +54,7 @@ map <F11>       fullscreen
 map :           focus_inputbar ":"
 map /           focus_inputbar "/"
 map ?           focus_inputbar "?"
+map f           follow
 map n           search forward
 map N           search backward
 map o           focus_inputbar ":open "

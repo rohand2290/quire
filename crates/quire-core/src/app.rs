@@ -101,6 +101,9 @@ pub struct App {
     pub(crate) awaiting: Option<crate::nav::Await>,
     /// The last search and its matches.
     pub(crate) search: Option<crate::search::Search>,
+    /// Links per (document, page), read on demand.
+    pub(crate) links: std::collections::HashMap<(DocId, crate::PageIndex), Vec<crate::Link>>,
+    pub(crate) hints: Option<crate::hints::Hints>,
 }
 
 /// A spot on a page, as fractions of the page's width and height, used to keep the reader's
@@ -146,6 +149,8 @@ impl App {
             marks: Default::default(),
             awaiting: None,
             search: None,
+            links: Default::default(),
+            hints: None,
         }
     }
 
@@ -275,7 +280,7 @@ impl App {
             Event::Error(e) => self.notify_error(e, &mut fx),
             Event::DocReloaded { old, doc } => self.reload(old, doc, &mut fx),
             Event::SearchResults { doc, query, hits } => self.search_results(doc, &query, hits, &mut fx),
-            Event::Links { .. } => {}
+            Event::Links { doc, links } => self.links_arrived(doc, links, &mut fx),
             Event::TextBounds { doc, bounds } => {
                 for (p, b) in bounds {
                     self.text_bounds.insert((doc, p), b);
@@ -318,6 +323,10 @@ impl App {
             if let Err(e) = self.input_key(k, fx) {
                 self.notify_error(e, fx);
             }
+            return;
+        }
+        if self.hints.is_some() {
+            self.hint_key(k, fx);
             return;
         }
         if let Some(a) = self.awaiting.take() {
@@ -379,7 +388,12 @@ impl App {
 
     pub(crate) fn notify_error(&mut self, text: String, fx: &mut Vec<Effect>) {
         self.last_error = Some(text.clone());
-        self.notification = Some(Notification { text, error: true, until: self.now.map(|t| t + NOTIFICATION_TIME) });
+        self.notify(text, true, fx);
+    }
+
+    /// Show a message in the inputbar line for a moment.
+    pub(crate) fn notify(&mut self, text: String, error: bool, fx: &mut Vec<Effect>) {
+        self.notification = Some(Notification { text, error, until: self.now.map(|t| t + NOTIFICATION_TIME) });
         fx.push(Effect::WakeAfter(NOTIFICATION_TIME));
     }
 
@@ -445,6 +459,7 @@ impl App {
 
     fn ui(&self) -> Vec<quire_ui::Item> {
         let mut out = self.search_items();
+        out.extend(self.hint_items());
         out.extend(self.bars());
         out
     }

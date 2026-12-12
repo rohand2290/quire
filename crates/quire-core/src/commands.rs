@@ -12,6 +12,7 @@ pub static COMMANDS: &[(&str, CommandFn, &str)] = &[
     ("abort", cmd_abort, "abort: clear pending keys and messages"),
     ("adjust", cmd_adjust, "adjust <width|page|text|none>"),
     ("focus_inputbar", cmd_focus_inputbar, "focus_inputbar [text]"),
+    ("follow", cmd_follow, "label the links on screen; type a label to follow it"),
     ("fullscreen", cmd_fullscreen, "toggle full screen"),
     ("goto", cmd_goto, "goto <top|bottom>, or page N with a count"),
     ("jumplist", cmd_jumplist, "jumplist backward|forward"),
@@ -269,6 +270,10 @@ fn cmd_search(app: &mut App, args: &[String], count: Option<u32>) -> Out {
     };
     app.step_search(forward, count.unwrap_or(1))?;
     Ok(vec![])
+}
+
+fn cmd_follow(app: &mut App, _args: &[String], _count: Option<u32>) -> Out {
+    Ok(app.start_hints())
 }
 
 fn cmd_abort(app: &mut App, _args: &[String], _count: Option<u32>) -> Out {

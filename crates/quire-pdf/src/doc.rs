@@ -115,8 +115,42 @@ impl PdfDoc {
 
     /// The page's link annotations in displayed coordinates.
     pub fn links(&self, i: PageIndex) -> Vec<quire_core::Link> {
-        let _ = i;
-        vec![]
+        use objc2_pdf_kit::{PDFActionGoTo, PDFActionURL, PDFDestination};
+        use quire_core::{Link, LinkTarget};
+        let Ok(page) = self.page(i) else { return vec![] };
+        let dest = |d: &PDFDestination| -> Option<LinkTarget> {
+            // SAFETY: plain getters on a destination PDFKit returned.
+            let p = unsafe { d.page() }?;
+            let idx = unsafe { self.doc.indexForPage(&p) } as PageIndex;
+            let pt = unsafe { d.point() };
+            // PDFKit marks an unspecified coordinate with a huge value.
+            let y = (pt.y.abs() < 1e6).then(|| Self::to_display(&p, NSRect::new(pt, Default::default())).y);
+            let (_, h) = self.page_info(idx).map(|info| (info.width, info.height)).unwrap_or((0.0, 0.0));
+            Some(LinkTarget::Page { page: idx, y: y.map(|y| y.clamp(0.0, h)) })
+        };
+        let url = |u: &NSURL| u.absoluteString().map(|s| LinkTarget::Url(s.to_string()));
+        let mut out = Vec::new();
+        // SAFETY: plain getters on the page's own annotations.
+        for ann in unsafe { page.annotations() }.iter() {
+            if unsafe { ann.r#type() }.is_none_or(|t| t.to_string() != "Link") {
+                continue;
+            }
+            let target = unsafe { ann.URL() }
+                .and_then(|u| url(&u))
+                .or_else(|| unsafe { ann.destination() }.and_then(|d| dest(&d)))
+                .or_else(|| {
+                    let action = unsafe { ann.action() }?;
+                    if let Ok(go) = action.clone().downcast::<PDFActionGoTo>() {
+                        let d = unsafe { go.destination() };
+                        return dest(&d);
+                    }
+                    action.downcast::<PDFActionURL>().ok().and_then(|a| unsafe { a.URL() }).and_then(|u| url(&u))
+                });
+            if let Some(target) = target {
+                out.push(Link { rect: Self::to_display(&page, unsafe { ann.bounds() }), target });
+            }
+        }
+        out
     }
 
     /// Every match of `query` in document order, as (page, displayed rect). Smart case: a

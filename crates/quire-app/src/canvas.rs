@@ -379,7 +379,12 @@ impl CanvasView {
                     self.send(Event::TextBounds { doc, bounds });
                 }
                 Effect::Search { doc, query } => self.search(doc, query),
-                Effect::RequestTiles(_) | Effect::Redraw | Effect::FindLinks { .. } | Effect::OpenUrl(_) => {}
+                Effect::FindLinks { doc, pages } => {
+                    let links = self.with_pdf(|pdf| pages.iter().map(|&p| (p, pdf.links(p))).collect());
+                    self.send(Event::Links { doc, links: links.unwrap_or_default() });
+                }
+                Effect::OpenUrl(url) => open_url(&url),
+                Effect::RequestTiles(_) | Effect::Redraw => {}
             }
         }
     }
@@ -413,14 +418,20 @@ impl CanvasView {
         });
     }
 
-    /// Measure the text on `pages` with PDFKit. A file that no longer opens has no text.
-    fn text_bounds(&self, pages: &[u32]) -> Vec<(u32, Option<quire_core::RectF>)> {
+    /// Run `f` on this window's main-thread PDFKit document, opened on first use. None when
+    /// the file no longer opens.
+    fn with_pdf<R>(&self, f: impl FnOnce(&quire_pdf::PdfDoc) -> R) -> Option<R> {
         let mut st = self.ivars().state.borrow_mut();
         if st.pdf.is_none() {
             st.pdf = quire_pdf::PdfDoc::open(&st.path).ok();
         }
-        let pdf = st.pdf.as_ref();
-        pages.iter().map(|&p| (p, pdf.and_then(|d| d.text_bounds(p)))).collect()
+        st.pdf.as_ref().map(f)
+    }
+
+    /// Measure the text on `pages` with PDFKit. A file that no longer opens has no text.
+    fn text_bounds(&self, pages: &[u32]) -> Vec<(u32, Option<quire_core::RectF>)> {
+        let found = self.with_pdf(|pdf| pages.iter().map(|&p| (p, pdf.text_bounds(p))).collect());
+        found.unwrap_or_else(|| pages.iter().map(|&p| (p, None)).collect())
     }
 
     fn frame(&self, timestamp: f64) {
@@ -605,4 +616,18 @@ impl CanvasView {
         drop(st);
         shell::with(|s| s.close(id, doc));
     }
+}
+
+/// Open a web link in the default browser. Only web and mail links: a PDF can name any URL
+/// scheme, and a reader should not launch arbitrary handlers.
+fn open_url(url: &str) {
+    let allowed = ["http://", "https://", "mailto:"];
+    if !allowed.iter().any(|p| url.to_ascii_lowercase().starts_with(p)) {
+        log::warn!("not opening link with an unexpected scheme: {url}");
+        return;
+    }
+    let Some(u) = objc2_foundation::NSURL::URLWithString(&objc2_foundation::NSString::from_str(url)) else {
+        return log::warn!("bad link: {url}");
+    };
+    objc2_app_kit::NSWorkspace::sharedWorkspace().openURL(&u);
 }

@@ -76,6 +76,7 @@ const B: Kind = Kind::Bool;
 /// list all come from here.
 pub static OPTIONS: &[OptionSpec] = &[
     opt("font", Kind::Str, "Menlo 12", "UI font family and size"),
+    opt("hint-chars", Kind::Str, "asdfghjkl", "Letters for link hint labels"),
     opt("page-padding", Kind::Int { min: 0, max: 200 }, "1", "Gap between pages in px"),
     opt("scroll-step", Kind::Int { min: 1, max: 10000 }, "40", "Points per j/k"),
     opt("zoom-step", Kind::Int { min: 1, max: 100 }, "10", "Percent per zoom in/out"),

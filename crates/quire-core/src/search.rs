@@ -69,16 +69,7 @@ impl App {
     fn hit_doc(&self, i: usize, h: usize) -> [f64; 4] {
         let Some(s) = &self.search else { return [0.0; 4] };
         let (page, r) = s.hits[h];
-        let v = &self.views[i];
-        let l = self.layout(i);
-        let (Some(p), Some(info)) =
-            (l.pages.get(page as usize), self.doc(v.doc).and_then(|d| d.pages.get(page as usize)))
-        else {
-            return [0.0; 4];
-        };
-        let r = crate::tiles::rotate_rect(r, (info.width, info.height), v.rotation);
-        let z = v.zoom as f64;
-        [p[0] + r.x as f64 * z, p[1] + r.y as f64 * z, r.w as f64 * z, r.h as f64 * z]
+        self.page_rect_to_doc(i, page, r)
     }
 
     /// Make match `h` current and bring it into view (a jump), near the top but keeping its
