@@ -1,4 +1,5 @@
-//! Image-preserving recolor: while recoloring with `recolor-images false`, the shell reports
+//! Image-preserving recolor (opt-in; photos recolor with the page by default): while
+//! recoloring with `recolor-images false`, the shell reports
 //! where raster images sit on each page and those areas are drawn in their true colors.
 
 use crate::{App, Effect, PageIndex, RectF};

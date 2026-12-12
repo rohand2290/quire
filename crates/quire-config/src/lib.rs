@@ -89,7 +89,7 @@ pub static OPTIONS: &[OptionSpec] = &[
     opt("recolor-darkcolor", C, "#ebdbb2", "Ink becomes this"),
     opt("recolor-lightcolor", C, "#1d2021", "Paper becomes this"),
     opt("recolor-keephue", B, "false", "Keep hue of colored content"),
-    opt("recolor-images", B, "false", "Also recolor raster images"),
+    opt("recolor-images", B, "true", "Also recolor raster images; false keeps photos in true color"),
     opt("recolor-gamma", Kind::Float { min: 0.1, max: 10.0 }, "1.0", "Lightness curve"),
     opt("render-threads", Kind::Int { min: 1, max: 32 }, "3", "Render worker count (at launch)"),
     opt("cache-size", Kind::Int { min: 64, max: 65536 }, "512", "Tile cache in MB (at launch)"),

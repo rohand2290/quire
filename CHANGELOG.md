@@ -23,6 +23,8 @@
   from the same tiles with recoloring off. `photo-page.pdf` and a GPU test check that photos
   keep their true colors.
 - Page backgrounds are clipped to their pane or peek box.
+- `recolor-images` defaults to true: photos are recolored with the page unless it is set
+  to false.
 
 ## M4 navigation (v0.0.0-m4)
 

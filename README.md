@@ -46,8 +46,8 @@ The design and build plan lives in `Rust PDF reader for macOS design and build p
 - Highlights: `v` selects whole lines from the ruler, `h<letter>` saves them in that
   letter's color. They are stored by the file's content hash, so they follow a renamed or
   moved file, and `:export_highlights` writes them to `<name>-highlights.md` beside the PDF.
-- Recoloring leaves photos and other raster images in their true colors unless
-  `recolor-images` is on.
+- Recoloring recolors photos with the page; `set recolor-images false` keeps photos and
+  other raster images in their true colors instead.
 
 Not yet: a signed and notarized bundle, a Homebrew cask, presentation mode (M6).
 
@@ -164,7 +164,7 @@ Set with `set <option> <value>` in the rc or at `:`. Colors are `#rrggbb`, `#rrg
 | `recolor-darkcolor` | color | `#ebdbb2` | Ink becomes this |
 | `recolor-lightcolor` | color | `#1d2021` | Paper becomes this |
 | `recolor-keephue` | bool | `false` | Keep hue of colored content |
-| `recolor-images` | bool | `false` | Also recolor raster images; off keeps photos in true color |
+| `recolor-images` | bool | `true` | Also recolor raster images; `false` keeps photos in true color |
 | `recolor-gamma` | number 0.1..10.0 | `1.0` | Lightness curve |
 | `render-threads` | int 1..32 | `3` | Render worker count (at launch) |
 | `cache-size` | int 64..65536 | `512` | Tile cache in MB (at launch) |
