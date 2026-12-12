@@ -43,10 +43,12 @@ pub fn compose<T>(frame: &Frame, cache: &TileCache<T>) -> Composition {
         let rot = p.rotation;
         let rect = RectF { x: p.rect.x * s, y: p.rect.y * s, w: p.rect.w * s, h: p.rect.h * s };
         let clip = RectF { x: p.clip.x * s, y: p.clip.y * s, w: p.clip.w * s, h: p.clip.h * s };
-        // The page background stays inside its pane horizontally (panes are full height).
+        // The page background stays inside its pane or peek box.
         let bx0 = rect.x.max(clip.x);
         let bx1 = (rect.x + rect.w).min(clip.x + clip.w);
-        out.pages.push(RectF { x: bx0, w: (bx1 - bx0).max(0.0), ..rect });
+        let by0 = rect.y.max(clip.y);
+        let by1 = (rect.y + rect.h).min(clip.y + clip.h);
+        out.pages.push(RectF { x: bx0, y: by0, w: (bx1 - bx0).max(0.0), h: (by1 - by0).max(0.0) });
         // Tiles are placed on the upright page, then the page is turned into `rect`.
         let upright = if turned(rot) { (rect.h, rect.w) } else { (rect.w, rect.h) };
         let mut covered = false;
@@ -124,7 +126,8 @@ mod tests {
         let c = compose(&frame(vec![page(0, 0.0), page(1, 793.0)]), &TileCache::<()>::new(1 << 30));
         assert_eq!(
             c.pages,
-            vec![RectF { x: 0.0, y: 0.0, w: 1224.0, h: 1584.0 }, RectF { x: 0.0, y: 1586.0, w: 1224.0, h: 1584.0 }]
+            // The second page's background ends at the pane's bottom edge.
+            vec![RectF { x: 0.0, y: 0.0, w: 1224.0, h: 1584.0 }, RectF { x: 0.0, y: 1586.0, w: 1224.0, h: 14.0 }]
         );
         assert!(c.tiles.is_empty());
         assert_eq!(c.blank_pages, 2);
