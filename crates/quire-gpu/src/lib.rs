@@ -1,5 +1,7 @@
 //! wgpu drawing. Holds no app state: it uploads page textures and draws the scene it is given.
 
+pub mod recolor;
+
 use quire_core::RectF;
 
 /// Device, queue and pipelines for one output format.
