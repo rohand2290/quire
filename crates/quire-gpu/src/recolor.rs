@@ -36,44 +36,83 @@ pub struct RecolorUniforms {
 }
 
 pub fn srgb_to_linear(c: f32) -> f32 {
-    let _ = c;
-    0.0
+    if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) }
 }
 
 pub fn linear_to_srgb(c: f32) -> f32 {
-    let _ = c;
-    0.0
+    if c <= 0.0031308 { c * 12.92 } else { 1.055 * c.powf(1.0 / 2.4) - 0.055 }
 }
 
+/// Linear sRGB to OKLab (Björn Ottosson's matrices, as in `page.wgsl`).
 pub fn to_oklab(c: [f32; 3]) -> [f32; 3] {
-    let _ = c;
-    [0.0; 3]
+    let [r, g, b] = c;
+    let l = 0.412_221_46 * r + 0.536_332_55 * g + 0.051_445_995 * b;
+    let m = 0.211_903_5 * r + 0.680_699_5 * g + 0.107_396_96 * b;
+    let s = 0.088_302_46 * r + 0.281_718_85 * g + 0.629_978_7 * b;
+    let (l, m, s) = (l.cbrt(), m.cbrt(), s.cbrt());
+    [
+        0.210_454_26 * l + 0.793_617_8 * m - 0.004_072_047 * s,
+        1.977_998_5 * l - 2.428_592_2 * m + 0.450_593_7 * s,
+        0.025_904_037 * l + 0.782_771_77 * m - 0.808_675_77 * s,
+    ]
 }
 
 pub fn from_oklab(c: [f32; 3]) -> [f32; 3] {
-    let _ = c;
-    [0.0; 3]
+    let [ll, a, b] = c;
+    let l = ll + 0.396_337_78 * a + 0.215_803_76 * b;
+    let m = ll - 0.105_561_346 * a - 0.063_854_17 * b;
+    let s = ll - 0.089_484_18 * a - 1.291_485_5 * b;
+    let (l, m, s) = (l * l * l, m * m * m, s * s * s);
+    [
+        4.076_741_7 * l - 3.307_711_6 * m + 0.230_969_94 * s,
+        -1.268_438 * l + 2.609_757_4 * m - 0.341_319_38 * s,
+        -0.004_196_086_3 * l - 0.703_418_6 * m + 1.707_614_7 * s,
+    ]
+}
+
+fn mix(a: f32, b: f32, t: f32) -> f32 {
+    a + (b - a) * t
 }
 
 impl Recolor {
     /// From config colors (sRGB, alpha ignored).
     pub fn from_srgb(mode: Mode, dark: [f32; 4], light: [f32; 4], gamma: f32) -> Self {
-        let _ = (dark, light);
-        Self { mode, dark: [0.0; 3], light: [0.0; 3], gamma }
+        let lin = |c: [f32; 4]| [srgb_to_linear(c[0]), srgb_to_linear(c[1]), srgb_to_linear(c[2])];
+        let gamma = if gamma.is_finite() && gamma > 0.0 { gamma } else { 1.0 };
+        Self { mode, dark: lin(dark), light: lin(light), gamma }
     }
 
     /// One pixel, linear RGB in and out: what the shader returns.
     pub fn apply(&self, c: [f32; 3]) -> [f32; 3] {
-        c
+        match self.mode {
+            Mode::Off => c,
+            Mode::Plain => {
+                let l = (0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]).clamp(0.0, 1.0).powf(self.gamma);
+                [0, 1, 2].map(|i| mix(self.dark[i], self.light[i], l))
+            }
+            Mode::KeepHue => {
+                let (dark, light) = (to_oklab(self.dark), to_oklab(self.light));
+                let lab = to_oklab(c);
+                let t = lab[0].clamp(0.0, 1.0).powf(self.gamma);
+                let out =
+                    [mix(dark[0], light[0], t), lab[1] + mix(dark[1], light[1], t), lab[2] + mix(dark[2], light[2], t)];
+                from_oklab(out).map(|v| v.clamp(0.0, 1.0))
+            }
+        }
     }
 
     pub fn uniforms(&self) -> RecolorUniforms {
+        let four = |c: [f32; 3]| [c[0], c[1], c[2], 1.0];
         RecolorUniforms {
-            dark: [0.0; 4],
-            light: [0.0; 4],
-            dark_lab: [0.0; 4],
-            light_lab: [0.0; 4],
-            mode: 0,
+            dark: four(self.dark),
+            light: four(self.light),
+            dark_lab: four(to_oklab(self.dark)),
+            light_lab: four(to_oklab(self.light)),
+            mode: match self.mode {
+                Mode::Off => 0,
+                Mode::Plain => 1,
+                Mode::KeepHue => 2,
+            },
             gamma: self.gamma,
             _pad: [0; 2],
         }
