@@ -10,7 +10,7 @@ pub type CommandFn = fn(&mut App, args: &[String], count: Option<u32>) -> Result
 /// Name, function, usage (shown in completion). Sorted by name.
 pub static COMMANDS: &[(&str, CommandFn, &str)] = &[
     ("abort", cmd_abort, "abort: clear pending keys and messages"),
-    ("adjust", cmd_adjust, "adjust <width|page|none>"),
+    ("adjust", cmd_adjust, "adjust <width|page|text|none>"),
     ("focus_inputbar", cmd_focus_inputbar, "focus_inputbar [text]"),
     ("fullscreen", cmd_fullscreen, "toggle full screen"),
     ("goto", cmd_goto, "goto <top|bottom>, or page N with a count"),
@@ -149,11 +149,16 @@ fn cmd_adjust(app: &mut App, args: &[String], _count: Option<u32>) -> Out {
         Some("width") => Fit::Width,
         Some("page") => Fit::Page,
         Some("none") => Fit::None,
+        Some("text") => Fit::TextWidth,
         other => return Err(format!("adjust: bad argument {other:?}")),
     };
-    if let Some(i) = app.focused_index() {
-        app.set_fit(i, fit);
+    let Some(i) = app.focused_index() else { return Ok(vec![]) };
+    if fit == Fit::TextWidth {
+        let mut fx = Vec::new();
+        app.fit_text(i, &mut fx);
+        return Ok(fx);
     }
+    app.set_fit(i, fit);
     Ok(vec![])
 }
 

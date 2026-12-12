@@ -16,6 +16,11 @@ use crate::{
     TileKey, View,
 };
 
+/// Logical px left on each side of the text in fit text width.
+pub const TEXT_MARGIN: f64 = 10.0;
+/// Pages on each side of the current one measured for fit text width.
+const TEXT_PAGES_AROUND: usize = 2;
+
 /// How long a notification stays in the inputbar line.
 pub const NOTIFICATION_TIME: Duration = Duration::from_secs(2);
 
@@ -43,6 +48,7 @@ impl Settings {
         let adjust_open = match c.str("adjust-open") {
             "none" => Fit::None,
             "page" => Fit::Page,
+            "text" => Fit::TextWidth,
             _ => Fit::Width,
         };
         Self {
@@ -84,6 +90,8 @@ pub struct App {
     notification: Option<Notification>,
     /// The latest `Event::Tick`.
     now: Option<Instant>,
+    /// Measured text bounds per (document, page); None for a page without text.
+    text_bounds: std::collections::HashMap<(DocId, crate::PageIndex), Option<RectF>>,
 }
 
 /// A spot on a page, as fractions of the page's width and height, used to keep the reader's
@@ -123,6 +131,7 @@ impl App {
             input: InputLine::default(),
             notification: None,
             now: None,
+            text_bounds: Default::default(),
         }
     }
 
@@ -197,6 +206,7 @@ impl App {
                     fit: self.settings.adjust_open,
                     layout: crate::Layout::Single,
                     rotation: 0,
+                    text_span: None,
                     viewport: self.page_area(),
                     scale: self.scale,
                     pinching: false,
@@ -208,6 +218,9 @@ impl App {
                 let i = self.focused;
                 self.refit(i);
                 self.clamp(i);
+                if self.views[i].fit == Fit::TextWidth {
+                    fx.extend(self.want_text(i));
+                }
             }
             Event::Scroll { dx, dy, precise } => {
                 let Some(i) = self.focused_index() else {
@@ -240,7 +253,17 @@ impl App {
             }
             Event::Key(k) => self.key(k, &mut fx),
             Event::Error(e) => self.notify_error(e, &mut fx),
-            Event::TextBounds { .. } => {}
+            Event::TextBounds { doc, bounds } => {
+                for (p, b) in bounds {
+                    self.text_bounds.insert((doc, p), b);
+                }
+                for i in 0..self.views.len() {
+                    let v = &self.views[i];
+                    if v.doc == doc && v.fit == Fit::TextWidth && v.text_span.is_none() {
+                        self.fit_text(i, &mut fx);
+                    }
+                }
+            }
             Event::Tick(t) => {
                 if !self.tick(t, &mut fx) {
                     return fx;
@@ -381,6 +404,7 @@ impl App {
             v.scale = scale;
             self.refit(i);
             self.restore(i, anchor, (area.0 / 2.0) as f64, 0.0);
+            self.align_text(i);
         }
     }
 
@@ -487,6 +511,7 @@ impl App {
     pub(crate) fn set_rotation(&mut self, i: usize, rotation: u16) {
         let page = self.current_page(i);
         self.views[i].rotation = rotation % 360;
+        self.views[i].text_span = None;
         self.refit(i);
         let y = self.layout(i).pages.get(page).map_or(0.0, |p| p[1]);
         self.views[i].scroll.1 = y;
@@ -516,15 +541,84 @@ impl App {
             Fit::None => return,
             Fit::Width => fit_w,
             Fit::Page => fit_w.min(fit_h),
-            Fit::TextWidth => fit_w,
+            Fit::TextWidth => match v.text_span {
+                Some((l, r)) if r > l => (vw - 2.0 * TEXT_MARGIN).max(1.0) / (r - l),
+                _ => fit_w,
+            },
         };
         self.views[i].zoom = (zoom as f32).clamp(MIN_ZOOM, MAX_ZOOM);
+    }
+
+    /// Line the text's left edge up with the margin (fit text width).
+    fn align_text(&mut self, i: usize) {
+        let v = &mut self.views[i];
+        if let (Fit::TextWidth, Some((left, _))) = (v.fit, v.text_span) {
+            v.scroll.0 = left * v.zoom as f64 - TEXT_MARGIN;
+        }
+        self.clamp(i);
+    }
+
+    /// Ask the shell for the text bounds of the pages around the view that are not measured.
+    pub(crate) fn want_text(&self, i: usize) -> Vec<Effect> {
+        let v = &self.views[i];
+        let n = self.doc(v.doc).map_or(0, |d| d.pages.len());
+        let cur = self.current_page(i);
+        let pages: Vec<u32> = (cur.saturating_sub(TEXT_PAGES_AROUND)..(cur + TEXT_PAGES_AROUND + 1).min(n))
+            .filter(|&p| !self.text_bounds.contains_key(&(v.doc, p as u32)))
+            .map(|p| p as u32)
+            .collect();
+        if pages.is_empty() { vec![] } else { vec![Effect::FindTextBounds { doc: v.doc, pages }] }
+    }
+
+    /// Fit text width from the measured pages around the view, or fall back to fit width when
+    /// they hold no text. Waits (asking for bounds) while some are not measured yet.
+    pub(crate) fn fit_text(&mut self, i: usize, fx: &mut Vec<Effect>) {
+        self.views[i].fit = Fit::TextWidth;
+        if self.views[i].text_span.is_none() {
+            let wanted = self.want_text(i);
+            if !wanted.is_empty() {
+                fx.extend(wanted);
+                return;
+            }
+            let v = &self.views[i];
+            let Some(doc) = self.doc(v.doc) else { return };
+            // The page frames at 100 %, so spans of pages in one row share a coordinate system.
+            let l = DocLayout::with(&self.shown_pages(i), 1.0, self.settings.page_padding, v.layout);
+            let cur = self.current_page(i);
+            let around = cur.saturating_sub(TEXT_PAGES_AROUND)..(cur + TEXT_PAGES_AROUND + 1).min(doc.pages.len());
+            let mut span: Option<(f64, f64)> = None;
+            for p in around {
+                let Some(Some(b)) = self.text_bounds.get(&(v.doc, p as u32)) else { continue };
+                let info = &doc.pages[p];
+                let b = crate::tiles::rotate_rect(*b, (info.width, info.height), v.rotation);
+                let (x0, x1) = (l.pages[p][0] + b.x as f64, l.pages[p][0] + (b.x + b.w) as f64);
+                span = Some(span.map_or((x0, x1), |(a, z)| (a.min(x0), z.max(x1))));
+            }
+            match span {
+                Some(s) => self.views[i].text_span = Some(s),
+                None => {
+                    self.notify_error("fit text width: no text on these pages".into(), fx);
+                    self.set_fit(i, Fit::Width);
+                    return;
+                }
+            }
+        }
+        let page = self.current_page(i);
+        let top = self.layout(i).pages.get(page).map_or(0.0, |p| p[1]);
+        let within = self.views[i].scroll.1 - top;
+        let old_zoom = self.views[i].zoom as f64;
+        self.refit(i);
+        // Keep the same spot of the top page in view vertically.
+        let top = self.layout(i).pages.get(page).map_or(0.0, |p| p[1]);
+        self.views[i].scroll.1 = top + within * self.views[i].zoom as f64 / old_zoom;
+        self.align_text(i);
     }
 
     /// Switch the view's page arrangement, keeping the page at the top in view.
     pub(crate) fn set_layout(&mut self, i: usize, layout: crate::Layout) {
         let page = self.current_page(i);
         self.views[i].layout = layout;
+        self.views[i].text_span = None;
         self.refit(i);
         let y = self.layout(i).pages.get(page).map_or(0.0, |p| p[1]);
         self.views[i].scroll.1 = y;

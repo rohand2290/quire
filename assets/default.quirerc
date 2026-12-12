@@ -37,6 +37,7 @@ map -           zoom out
 map =           zoom reset
 map a           adjust page
 map s           adjust width
+map zw          adjust text
 
 # Layout and color
 map <C-n>       toggle_statusbar

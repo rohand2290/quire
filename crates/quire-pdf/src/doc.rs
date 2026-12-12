@@ -97,8 +97,20 @@ impl PdfDoc {
 
     /// The union of the page's text, in displayed coordinates; None for a page with no text.
     pub fn text_bounds(&self, i: PageIndex) -> Option<RectF> {
-        let _ = i;
-        None
+        let page = self.page(i).ok()?;
+        // SAFETY: plain getter on a live page.
+        let n = unsafe { page.numberOfCharacters() };
+        if n == 0 {
+            return None;
+        }
+        // SAFETY: the range covers exactly the page's characters.
+        let sel = unsafe { page.selectionForRange(objc2_foundation::NSRange::new(0, n)) }?;
+        // SAFETY: `page` is the page the selection was made on.
+        let r = unsafe { sel.boundsForPage(&page) };
+        if r.size.width <= 0.0 || r.size.height <= 0.0 {
+            return None;
+        }
+        Some(Self::to_display(&page, r))
     }
 
     /// Render one tile of the displayed page as tightly packed RGBA, row 0 at the top.

@@ -88,6 +88,9 @@ pub struct View {
     pub layout: Layout,
     /// Extra clockwise rotation on top of the page's own: 0, 90, 180 or 270.
     pub rotation: u16,
+    /// For fit text width: the text's left and right edge in points, measured on the layout
+    /// at 100 % zoom. None until measured.
+    pub text_span: Option<(f64, f64)>,
     /// Logical px.
     pub viewport: (f32, f32),
     /// Backing scale factor (2.0 on Retina).

@@ -78,6 +78,10 @@ pub struct CanvasState {
     bench: Option<Bench>,
     closed: bool,
     text: Option<TextRaster>,
+    /// The document's file, for measuring text (fit text width); opened on first use on the
+    /// main thread, separate from the render workers' copies.
+    path: std::path::PathBuf,
+    pdf: Option<quire_pdf::PdfDoc>,
 }
 
 pub struct CanvasIvars {
@@ -211,6 +215,8 @@ impl CanvasView {
             bench: Bench::from_env(),
             closed: false,
             text: None,
+            path: doc.path.clone(),
+            pdf: None,
         };
         let ivars = CanvasIvars {
             state: RefCell::new(state),
@@ -363,9 +369,23 @@ impl CanvasView {
                 }
                 Effect::OpenDocument(path) => crate::app::open_path_from(path, self),
                 Effect::SourceConfig => crate::config::reload(),
-                Effect::RequestTiles(_) | Effect::Redraw | Effect::FindTextBounds { .. } => {}
+                Effect::FindTextBounds { doc, pages } => {
+                    let bounds = self.text_bounds(&pages);
+                    self.send(Event::TextBounds { doc, bounds });
+                }
+                Effect::RequestTiles(_) | Effect::Redraw => {}
             }
         }
+    }
+
+    /// Measure the text on `pages` with PDFKit. A file that no longer opens has no text.
+    fn text_bounds(&self, pages: &[u32]) -> Vec<(u32, Option<quire_core::RectF>)> {
+        let mut st = self.ivars().state.borrow_mut();
+        if st.pdf.is_none() {
+            st.pdf = quire_pdf::PdfDoc::open(&st.path).ok();
+        }
+        let pdf = st.pdf.as_ref();
+        pages.iter().map(|&p| (p, pdf.and_then(|d| d.text_bounds(p)))).collect()
     }
 
     fn frame(&self, timestamp: f64) {
