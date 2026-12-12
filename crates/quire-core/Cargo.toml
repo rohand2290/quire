@@ -5,3 +5,6 @@ version.workspace = true
 license.workspace = true
 
 [dependencies]
+quire-input.workspace = true
+quire-config.workspace = true
+quire-ui.workspace = true

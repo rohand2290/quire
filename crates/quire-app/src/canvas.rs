@@ -258,6 +258,7 @@ impl CanvasView {
                     shell::with(|s| s.want(id, tiles));
                 }
                 Effect::Redraw => self.ivars().dirty.set(true),
+                _ => {}
             }
         }
         drop(st);

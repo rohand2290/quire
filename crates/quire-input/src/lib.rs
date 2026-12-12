@@ -92,13 +92,13 @@ impl Binding {
     }
 }
 
-#[derive(Default, Clone, Debug)]
+#[derive(Default, Clone, Debug, PartialEq)]
 struct Node {
     binding: Option<Binding>,
     next: HashMap<KeyPress, Node>,
 }
 
-#[derive(Default, Clone, Debug)]
+#[derive(Default, Clone, Debug, PartialEq)]
 pub struct Keymap {
     root: Node,
 }

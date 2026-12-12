@@ -28,6 +28,9 @@ impl Default for Settings {
     }
 }
 
+/// One completion row: the text and a description (a command's usage, an option's value).
+pub type CompletionRow = (String, String);
+
 pub type CommandFn = fn(&mut App, args: &[String], count: Option<u32>) -> Result<(), String>;
 
 /// Bindings, menu items and (from M2) `:` commands share this one table.
@@ -65,6 +68,36 @@ impl App {
             scale: 1.0,
             last_error: None,
         }
+    }
+
+    /// The full app: options, bindings and colors from `config`, with the statusbar.
+    pub fn with_config(config: quire_config::Config) -> Self {
+        let _ = config;
+        Self::new(Settings::default())
+    }
+
+    /// Home directory, shown as `~` in paths and expanded in `:open ~/x`.
+    pub fn set_home(&mut self, home: Option<std::path::PathBuf>) {
+        let _ = home;
+    }
+
+    pub fn mode(&self) -> crate::Mode {
+        crate::Mode::Normal
+    }
+
+    /// The inputbar's text, prompt included (":zoom 2"), while it is open.
+    pub fn input_text(&self) -> Option<&str> {
+        None
+    }
+
+    /// The message in the inputbar line and whether it is an error.
+    pub fn notification(&self) -> Option<(&str, bool)> {
+        None
+    }
+
+    /// Completion rows (text, description) and the selected row, while the list is open.
+    pub fn completion(&self) -> Option<(Vec<CompletionRow>, Option<usize>)> {
+        None
     }
 
     pub fn focused_view(&self) -> Option<&View> {
@@ -144,6 +177,7 @@ impl App {
                     return vec![];
                 }
             }
+            Event::Key(_) | Event::Tick(_) | Event::ConfigReloaded { .. } => return vec![],
         }
         match self.focused_index() {
             Some(i) => vec![Effect::RequestTiles(self.plan(i).0), Effect::Redraw],
@@ -153,7 +187,7 @@ impl App {
 
     pub fn frame(&self) -> Frame {
         let pages = self.focused_index().map(|i| self.plan(i).1).unwrap_or_default();
-        Frame { viewport: self.viewport, scale: self.scale, pages }
+        Frame { viewport: self.viewport, scale: self.scale, pages, ui: vec![] }
     }
 
     fn focused_index(&self) -> Option<usize> {

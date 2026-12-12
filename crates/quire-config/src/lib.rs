@@ -364,7 +364,7 @@ fn parse_into(text: &str, file: &Path, home: Option<&Path>, seen: &mut Vec<PathB
     }
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Config {
     values: BTreeMap<&'static str, Value>,
     keymaps: HashMap<Mode, Keymap>,

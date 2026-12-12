@@ -742,6 +742,11 @@ dependencies = [
 [[package]]
 name = "quire-core"
 version = "0.1.0"
+dependencies = [
+ "quire-config",
+ "quire-input",
+ "quire-ui",
+]
 
 [[package]]
 name = "quire-gpu"

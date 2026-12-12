@@ -69,7 +69,7 @@ mod tests {
     const LETTER: (f32, f32) = (612.0, 792.0);
 
     fn frame(pages: Vec<PageQuad>) -> Frame {
-        Frame { viewport: (612.0, 800.0), scale: 2.0, pages }
+        Frame { viewport: (612.0, 800.0), scale: 2.0, pages, ui: vec![] }
     }
 
     /// Page `p` at logical y, zoom 1, sharp scale 2000 with its 2 x 2 tiles all visible.

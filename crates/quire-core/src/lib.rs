@@ -8,6 +8,16 @@ pub mod layout;
 pub mod tiles;
 
 pub use app::{App, Settings};
+pub use quire_input::{Key, KeyPress, Mods};
+
+/// What keys do right now.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Mode {
+    /// Keys go through the normal-mode keymap.
+    Normal,
+    /// Keys edit the `:` inputbar.
+    Command,
+}
 
 pub type PageIndex = u32;
 pub type DocId = u32;
@@ -112,6 +122,16 @@ pub enum Event {
         scale: f32,
     },
     DocOpened(Document),
+    Key(KeyPress),
+    /// The current time. The shell sends one before each key press and when a `WakeAfter`
+    /// it was asked for comes due; timeouts and notifications are measured from these.
+    Tick(std::time::Instant),
+    /// The rc file (or something it includes) changed and was parsed again. `errors` are
+    /// formatted `file:line: message`.
+    ConfigReloaded {
+        config: Box<quire_config::Config>,
+        errors: Vec<String>,
+    },
     /// A named command with arguments, from a menu item now and from key bindings and `:`
     /// commands in M2. Both share one table.
     Command {
@@ -128,6 +148,13 @@ pub enum Effect {
     /// dropped from the render queue.
     RequestTiles(Vec<TileKey>),
     Redraw,
+    /// Send `Event::Tick` after this long (a key timeout or a notification ending).
+    WakeAfter(std::time::Duration),
+    OpenDocument(std::path::PathBuf),
+    /// Read the rc file again (`:source`).
+    SourceConfig,
+    ToggleFullscreen,
+    Quit,
 }
 
 /// One screen, as plain data for the GPU.
@@ -137,6 +164,8 @@ pub struct Frame {
     pub viewport: (f32, f32),
     pub scale: f32,
     pub pages: Vec<PageQuad>,
+    /// Statusbar, inputbar, notifications and completion, drawn over the pages.
+    pub ui: Vec<quire_ui::Item>,
 }
 
 /// A visible page: where it goes and which sharp tiles cover the visible part of it.
