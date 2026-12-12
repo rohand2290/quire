@@ -196,6 +196,7 @@ impl App {
                     zoom: 1.0,
                     fit: self.settings.adjust_open,
                     layout: crate::Layout::Single,
+                    rotation: 0,
                     viewport: self.page_area(),
                     scale: self.scale,
                     pinching: false,
@@ -384,7 +385,8 @@ impl App {
 
     pub fn frame(&self) -> Frame {
         let pages = self.focused_index().map(|i| self.plan(i).1).unwrap_or_default();
-        Frame { viewport: self.window, scale: self.scale, pages, ui: self.ui() }
+        let rotation = self.focused_index().map_or(0, |i| self.views[i].rotation);
+        Frame { viewport: self.window, scale: self.scale, pages, rotation, ui: self.ui() }
     }
 
     fn ui(&self) -> Vec<quire_ui::Item> {

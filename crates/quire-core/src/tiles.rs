@@ -26,12 +26,49 @@ pub fn tile_dest(page_rect: RectF, size: (f32, f32), key: &TileKey) -> RectF {
     RectF { x: page_rect.x + x as f32 * k, y: page_rect.y + y as f32 * k, w: w as f32 * k, h: h as f32 * k }
 }
 
+/// A rect in an upright page frame of size `frame` (any unit), as it appears after turning
+/// the page `rotation` degrees clockwise (0, 90, 180 or 270).
+pub fn rotate_rect(r: RectF, frame: (f32, f32), rotation: u16) -> RectF {
+    let _ = (frame, rotation);
+    r
+}
+
+/// The inverse of `rotate_rect`: a rect in the turned page frame of size `shown`, back in the
+/// upright frame.
+pub fn unrotate_rect(r: RectF, shown: (f32, f32), rotation: u16) -> RectF {
+    let _ = (shown, rotation);
+    r
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     fn key(scale_milli: u32, col: u16, row: u16) -> TileKey {
         TileKey { doc: 0, page: 0, scale_milli, col, row }
+    }
+
+    fn rect(x: f32, y: f32, w: f32, h: f32) -> RectF {
+        RectF { x, y, w, h }
+    }
+
+    #[test]
+    fn rotating_moves_the_top_strip_clockwise() {
+        // A 100 x 200 upright page; its top 10 px strip.
+        let top = rect(0.0, 0.0, 100.0, 10.0);
+        assert_eq!(rotate_rect(top, (100.0, 200.0), 0), top);
+        assert_eq!(rotate_rect(top, (100.0, 200.0), 90), rect(190.0, 0.0, 10.0, 100.0), "right edge");
+        assert_eq!(rotate_rect(top, (100.0, 200.0), 180), rect(0.0, 190.0, 100.0, 10.0), "bottom edge");
+        assert_eq!(rotate_rect(top, (100.0, 200.0), 270), rect(0.0, 0.0, 10.0, 100.0), "left edge");
+    }
+
+    #[test]
+    fn unrotate_undoes_rotate() {
+        let r = rect(5.0, 20.0, 30.0, 40.0);
+        for rot in [0, 90, 180, 270] {
+            let shown = if rot % 180 == 90 { (200.0, 100.0) } else { (100.0, 200.0) };
+            assert_eq!(unrotate_rect(rotate_rect(r, (100.0, 200.0), rot), shown, rot), r, "{rot}");
+        }
     }
 
     #[test]

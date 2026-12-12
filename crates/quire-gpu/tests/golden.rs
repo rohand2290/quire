@@ -61,7 +61,7 @@ fn gpu_render(gpu: &Gpu, w: u32, h: u32, rgba: &[u8], rc: &Recolor) -> Vec<u8> {
     });
     let view = target.create_view(&Default::default());
     let tex = PageTexture::upload(gpu, w, h, rgba);
-    let quads = [PageQuad { texture: &tex, dest: RectF { x: 0.0, y: 0.0, w: w as f32, h: h as f32 } }];
+    let quads = [PageQuad { texture: &tex, dest: RectF { x: 0.0, y: 0.0, w: w as f32, h: h as f32 }, rotation: 0 }];
     gpu.set_recolor(&rc.uniforms());
     gpu.draw(&view, (w as f32, h as f32), [0.0, 0.0, 0.0, 1.0], &Scene { tiles: &quads, ..Default::default() });
 

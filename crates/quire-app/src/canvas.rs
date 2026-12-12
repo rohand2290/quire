@@ -465,7 +465,9 @@ impl CanvasView {
             let tiles: Vec<_> = c
                 .tiles
                 .iter()
-                .filter_map(|(k, dest)| s.cache.peek(k).map(|texture| PageQuad { texture, dest: *dest }))
+                .filter_map(|(k, dest)| {
+                    s.cache.peek(k).map(|texture| PageQuad { texture, dest: *dest, rotation: c.rotation })
+                })
                 .collect();
             let scene = Scene { under: &under, tiles: &tiles, over: &over, text: &text_quads };
             let clear = [clear[0] as f64, clear[1] as f64, clear[2] as f64, 1.0];

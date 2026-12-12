@@ -606,3 +606,40 @@ fn two_page_mode_keeps_the_reading_position() {
     keys(&mut app, "d");
     assert!(right(&app).starts_with("[5/10]"), "{}", right(&app));
 }
+
+// --- Rotation ---
+
+#[test]
+fn r_turns_pages_90_degrees_and_four_turns_come_back() {
+    let mut app = app();
+    keys(&mut app, "r");
+    let f = app.frame();
+    assert_eq!(f.rotation, 90);
+    let q = &f.pages[0];
+    assert_eq!(q.size, LETTER, "tiles stay upright");
+    // Fit width now fits the turned page: 792 pt wide in 612 px.
+    assert!((q.rect.w - 612.0).abs() < 1e-3 && (q.rect.h - 612.0 * 612.0 / 792.0).abs() < 1e-2, "{:?}", q.rect);
+    keys(&mut app, "3r");
+    assert_eq!(app.frame().rotation, 0);
+    assert_eq!(zoom(&app), 1.0);
+}
+
+#[test]
+fn rotated_pages_request_tiles_of_the_upright_page() {
+    let mut app = app();
+    keys(&mut app, "r");
+    let f = app.frame();
+    let q = &f.pages[0];
+    // The first page is fully visible, so every tile of its upright grid is wanted.
+    let (pw, ph) = quire_core::tiles::page_px(q.size, q.scale_milli);
+    let cols = pw.div_ceil(quire_core::TILE) as usize;
+    let rows = ph.div_ceil(quire_core::TILE) as usize;
+    assert_eq!(q.tiles.len(), cols * rows, "{:?}", q.tiles);
+}
+
+#[test]
+fn rotating_keeps_the_current_page() {
+    let mut app = app();
+    keys(&mut app, "4Gr");
+    assert!(right(&app).starts_with("[4/10]"), "{}", right(&app));
+}

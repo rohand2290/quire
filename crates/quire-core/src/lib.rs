@@ -84,6 +84,8 @@ pub struct View {
     pub zoom: f32,
     pub fit: Fit,
     pub layout: Layout,
+    /// Extra clockwise rotation on top of the page's own: 0, 90, 180 or 270.
+    pub rotation: u16,
     /// Logical px.
     pub viewport: (f32, f32),
     /// Backing scale factor (2.0 on Retina).
@@ -178,6 +180,8 @@ pub struct Frame {
     pub viewport: (f32, f32),
     pub scale: f32,
     pub pages: Vec<PageQuad>,
+    /// Clockwise rotation of every page in `pages`: tiles are upright and turned when drawn.
+    pub rotation: u16,
     /// Statusbar, inputbar, notifications and completion, drawn over the pages.
     pub ui: Vec<quire_ui::Item>,
 }

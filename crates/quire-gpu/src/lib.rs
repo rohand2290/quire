@@ -72,6 +72,8 @@ pub struct TextQuad<'a> {
 pub struct PageQuad<'a> {
     pub texture: &'a PageTexture,
     pub dest: RectF,
+    /// Clockwise turn of the texture inside `dest`: 0, 90, 180 or 270.
+    pub rotation: u16,
 }
 
 /// One uploaded page tile.

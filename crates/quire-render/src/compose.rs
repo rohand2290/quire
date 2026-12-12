@@ -18,6 +18,8 @@ pub struct Composition {
     pub blank_pages: usize,
     /// Sharp tiles the frame wants that are not cached yet.
     pub missing: Vec<TileKey>,
+    /// Clockwise turn to give each tile's texture (its dest is already turned).
+    pub rotation: u16,
 }
 
 pub fn compose<T>(frame: &Frame, cache: &TileCache<T>) -> Composition {
@@ -69,7 +71,7 @@ mod tests {
     const LETTER: (f32, f32) = (612.0, 792.0);
 
     fn frame(pages: Vec<PageQuad>) -> Frame {
-        Frame { viewport: (612.0, 800.0), scale: 2.0, pages, ui: vec![] }
+        Frame { viewport: (612.0, 800.0), scale: 2.0, pages, rotation: 0, ui: vec![] }
     }
 
     /// Page `p` at logical y, zoom 1, sharp scale 2000 with its 2 x 2 tiles all visible.
@@ -148,6 +150,21 @@ mod tests {
         // 1024 px at 2.0 px/pt drawn at 4.4 px/pt -> 2252.8 px.
         assert!((c.tiles[1].1.w - 2252.8).abs() < 0.01, "{:?}", c.tiles[1].1);
         assert_eq!(c.blank_pages, 0);
+    }
+
+    #[test]
+    fn rotated_pages_turn_their_tile_destinations() {
+        let mut cache = TileCache::new(1 << 30);
+        cache.insert(sharp(0, 0, 0), (), 1);
+        // Turned 90 degrees: the Letter page is drawn 792 wide and 612 tall.
+        let mut p = page(0, 0.0);
+        p.rect = RectF { x: 0.0, y: 0.0, w: 792.0, h: 612.0 };
+        let f = Frame { rotation: 90, ..frame(vec![p]) };
+        let c = compose(&f, &cache);
+        assert_eq!(c.rotation, 90);
+        // Upright tile (0, 0) is the top-left 1024 x 1024 px of a 1224 x 1584 px page; turned
+        // clockwise it is the top-right of the 1584 x 1224 px drawn page.
+        assert_eq!(c.tiles, vec![(sharp(0, 0, 0), RectF { x: 560.0, y: 0.0, w: 1024.0, h: 1024.0 })]);
     }
 
     #[test]

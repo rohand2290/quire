@@ -20,6 +20,7 @@ pub static COMMANDS: &[(&str, CommandFn, &str)] = &[
     ("page", cmd_page, "page <n>"),
     ("quit", cmd_quit, "quit"),
     ("recolor", cmd_recolor, "toggle page recoloring"),
+    ("rotate", cmd_rotate, "rotate pages 90 degrees clockwise"),
     ("scroll", cmd_scroll, "scroll <down|up|left|right|half-down|half-up|full-down|full-up|page-top|page-bottom>"),
     ("set", cmd_set, "set <option> <value>"),
     ("source", cmd_source, "read the rc file again"),
@@ -153,6 +154,10 @@ fn cmd_adjust(app: &mut App, args: &[String], _count: Option<u32>) -> Out {
     if let Some(i) = app.focused_index() {
         app.set_fit(i, fit);
     }
+    Ok(vec![])
+}
+
+fn cmd_rotate(_app: &mut App, _args: &[String], _count: Option<u32>) -> Out {
     Ok(vec![])
 }
 
