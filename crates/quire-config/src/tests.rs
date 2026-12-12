@@ -279,3 +279,32 @@ fn apply_rejects_bad_values_without_changing_anything() {
     assert!(c.apply(&set("scroll-step", Value::Str("x".into()))).is_err(), "wrong kind");
     assert_eq!(c.int("scroll-step"), 40);
 }
+
+#[test]
+fn load_merges_the_rc_over_defaults_and_lists_files_to_watch() {
+    let d = tmpdir("load");
+    std::fs::write(d.join("theme"), "set statusbar-bg \"#ff0000\"\n").unwrap();
+    std::fs::write(d.join("quirerc"), "include theme\nset scroll-step 60\nset nope 1\nmap n scroll down\n").unwrap();
+    let l = load(&d.join("quirerc"), None);
+    assert_eq!(l.config.int("scroll-step"), 60);
+    assert_eq!(l.config.color("statusbar-bg"), [1.0, 0.0, 0.0, 1.0]);
+    assert!(l.config.binding(Mode::Normal, "n").is_some());
+    assert!(l.config.binding(Mode::Normal, "j").is_some(), "built-in bindings stay");
+    assert_eq!(l.errors, vec!["quirerc:3: set: unknown option \"nope\"".to_string()]);
+    assert_eq!(l.files, vec![d.join("quirerc"), d.join("theme")]);
+}
+
+#[test]
+fn load_without_an_rc_gives_the_defaults() {
+    let d = tmpdir("load-missing");
+    let l = load(&d.join("quirerc"), None);
+    assert_eq!(l.config, Config::default());
+    assert!(l.errors.is_empty());
+    assert_eq!(l.files, vec![d.join("quirerc")]);
+}
+
+#[test]
+fn errors_without_a_file_show_just_the_message() {
+    let e = ParseError { file: PathBuf::new(), line: 0, msg: "bad".into() };
+    assert_eq!(e.to_string(), "bad");
+}

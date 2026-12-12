@@ -364,6 +364,23 @@ fn parse_into(text: &str, file: &Path, home: Option<&Path>, seen: &mut Vec<PathB
     }
 }
 
+/// The rc, merged over the defaults, ready for the app.
+#[derive(Debug)]
+pub struct Loaded {
+    pub config: Config,
+    /// `file:line: message`, in file order.
+    pub errors: Vec<String>,
+    /// The rc and every file it includes, to watch for changes.
+    pub files: Vec<PathBuf>,
+}
+
+/// Read `rc` and its includes and merge them over the defaults. Never fails: bad lines are
+/// skipped and reported.
+pub fn load(rc: &Path, home: Option<&Path>) -> Loaded {
+    let _ = (rc, home);
+    Loaded { config: Config::default(), errors: vec![], files: vec![] }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Config {
     values: BTreeMap<&'static str, Value>,
