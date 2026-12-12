@@ -42,6 +42,31 @@ impl App {
         }
     }
 
+    /// Swap in a re-read document, keeping every view on it at its place.
+    pub(crate) fn reload(&mut self, old: crate::DocId, doc: crate::Document, fx: &mut Vec<crate::Effect>) {
+        if self.doc(old).is_none() {
+            return;
+        }
+        let new = doc.id;
+        let kept: Vec<(usize, Pos)> =
+            (0..self.views.len()).filter(|&i| self.views[i].doc == old).map(|i| (i, self.pos(i))).collect();
+        self.docs.retain(|d| d.id != old);
+        self.docs.push(doc);
+        if let Some(m) = self.marks.remove(&old) {
+            self.marks.insert(new, m);
+        }
+        self.text_bounds.retain(|(d, _), _| *d != old);
+        for (i, p) in kept {
+            self.views[i].doc = new;
+            self.views[i].text_span = None;
+            self.refit(i);
+            self.go_pos(i, p);
+            if self.views[i].fit == crate::Fit::TextWidth {
+                self.fit_text(i, fx);
+            }
+        }
+    }
+
     /// Record where view `i` stands before a jump. Positions after the jump-list cursor (left
     /// by Ctrl-o) are dropped first.
     pub(crate) fn push_jump(&mut self, i: usize) {

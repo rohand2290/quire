@@ -12,21 +12,24 @@ use quire_pdf::PdfDoc;
 use crate::canvas::CanvasView;
 use crate::shell;
 
-pub fn make_document_window(
-    mtm: MainThreadMarker,
-    path: &Path,
-) -> Result<(Retained<NSWindow>, Retained<CanvasView>), String> {
+/// Every page size (fast: no rendering). PDFKit is let go after; the render workers open
+/// their own copies.
+pub fn read_pages(path: &Path) -> Result<Vec<PageInfo>, String> {
     let doc = PdfDoc::open(path).map_err(|e| format!("{}: {e}", path.display()))?;
     if doc.page_count() == 0 {
         return Err(format!("{}: document has no pages", path.display()));
     }
-    // Read every page size up front (fast: no rendering), then let PDFKit go; the render
-    // workers open their own copies.
-    let pages: Vec<PageInfo> = (0..doc.page_count())
+    (0..doc.page_count())
         .map(|i| doc.page_info(i))
         .collect::<Result<_, _>>()
-        .map_err(|e| format!("{}: {e}", path.display()))?;
-    drop(doc);
+        .map_err(|e| format!("{}: {e}", path.display()))
+}
+
+pub fn make_document_window(
+    mtm: MainThreadMarker,
+    path: &Path,
+) -> Result<(Retained<NSWindow>, Retained<CanvasView>), String> {
+    let pages = read_pages(path)?;
     log::debug!("pdf read ({} pages) at {:.0} ms", pages.len(), crate::since_start_ms());
     let first = pages[0].clone();
 

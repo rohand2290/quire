@@ -3,7 +3,7 @@
 
 use std::cell::{Cell, OnceCell, RefCell};
 use std::ptr::NonNull;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
@@ -82,6 +82,8 @@ pub struct CanvasState {
     /// main thread, separate from the render workers' copies.
     path: std::path::PathBuf,
     pdf: Option<quire_pdf::PdfDoc>,
+    /// Watches the PDF for auto-reload; dropped with the window.
+    watcher: Option<notify::RecommendedWatcher>,
 }
 
 pub struct CanvasIvars {
@@ -217,6 +219,7 @@ impl CanvasView {
             text: None,
             path: doc.path.clone(),
             pdf: None,
+            watcher: None,
         };
         let ivars = CanvasIvars {
             state: RefCell::new(state),
@@ -234,6 +237,8 @@ impl CanvasView {
             let mut st = this.ivars().state.borrow_mut();
             st.id = id;
             st.app.set_home(crate::config::home());
+            let debounce = Duration::from_millis(st.app.config.int("reload-debounce").max(0) as u64);
+            st.watcher = crate::watch::watch_doc(id, &st.path.clone(), debounce);
         }
         // Request the first tiles before setting up the GPU, so the workers' first (cold)
         // PDFKit render overlaps surface and device creation.
@@ -541,6 +546,22 @@ impl CanvasView {
         (rects, text)
     }
 
+    /// The PDF changed on disk: read it again under a new id, keep the view's place, and let
+    /// the old document's tiles go.
+    pub fn reload_doc(&self) -> Result<(), String> {
+        let path = self.ivars().state.borrow().path.clone();
+        let pages = crate::window::read_pages(&path)?;
+        let new = shell::with(|s| s.open_doc(path.clone()));
+        let old = {
+            let mut st = self.ivars().state.borrow_mut();
+            st.pdf = None;
+            std::mem::replace(&mut st.doc, new)
+        };
+        self.send(Event::DocReloaded { old, doc: quire_core::Document { id: new, path, pages } });
+        shell::with(|s| s.close_doc(old));
+        Ok(())
+    }
+
     /// The window is closing: stop drawing, release the surface and the document's tiles.
     pub fn close(&self) {
         if let Some(l) = self.ivars().link.get() {
@@ -549,6 +570,7 @@ impl CanvasView {
         let mut st = self.ivars().state.borrow_mut();
         st.closed = true;
         st.surface = None;
+        st.watcher = None;
         let (id, doc) = (st.id, st.doc);
         drop(st);
         shell::with(|s| s.close(id, doc));

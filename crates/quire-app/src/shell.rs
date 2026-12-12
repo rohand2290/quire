@@ -98,6 +98,17 @@ impl Shell {
         self.canvases.iter().filter_map(|(_, w)| w.load()).collect()
     }
 
+    pub fn canvas(&mut self, id: usize) -> Option<Retained<CanvasView>> {
+        self.canvases.iter().find(|(c, _)| *c == id).and_then(|(_, w)| w.load())
+    }
+
+    /// Forget a document's render state and tiles (after a reload replaced it).
+    pub fn close_doc(&mut self, doc: DocId) {
+        self.open_docs.retain(|d| *d != doc);
+        self.scheduler.close(doc);
+        self.cache.remove_doc(doc);
+    }
+
     pub fn open_doc(&mut self, path: std::path::PathBuf) -> DocId {
         let id = self.next_doc;
         self.next_doc += 1;

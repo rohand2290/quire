@@ -16,6 +16,8 @@ mod stats;
 #[cfg(target_os = "macos")]
 mod text;
 #[cfg(target_os = "macos")]
+mod watch;
+#[cfg(target_os = "macos")]
 mod window;
 
 #[cfg(not(target_os = "macos"))]

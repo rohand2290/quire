@@ -94,7 +94,7 @@ fn watch(st: &mut State) {
     st.watcher = Some(watcher);
 }
 
-fn same_file(a: &Path, b: &Path) -> bool {
+pub fn same_file(a: &Path, b: &Path) -> bool {
     if a == b {
         return true;
     }

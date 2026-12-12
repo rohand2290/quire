@@ -91,7 +91,7 @@ pub struct App {
     /// The latest `Event::Tick`.
     now: Option<Instant>,
     /// Measured text bounds per (document, page); None for a page without text.
-    text_bounds: std::collections::HashMap<(DocId, crate::PageIndex), Option<RectF>>,
+    pub(crate) text_bounds: std::collections::HashMap<(DocId, crate::PageIndex), Option<RectF>>,
     /// Positions before each jump, oldest first, and where Ctrl-o / Ctrl-i stand in them.
     pub(crate) jumps: Vec<crate::Pos>,
     pub(crate) jump_cursor: usize,
@@ -270,7 +270,7 @@ impl App {
             }
             Event::Key(k) => self.key(k, &mut fx),
             Event::Error(e) => self.notify_error(e, &mut fx),
-            Event::DocReloaded { .. } => {}
+            Event::DocReloaded { old, doc } => self.reload(old, doc, &mut fx),
             Event::TextBounds { doc, bounds } => {
                 for (p, b) in bounds {
                     self.text_bounds.insert((doc, p), b);
@@ -545,7 +545,7 @@ impl App {
 
     /// Zoom for the view's fit mode, or its current zoom when it has none. Fits the widest
     /// (and for fit page, the tallest) row, gaps included.
-    fn refit(&mut self, i: usize) {
+    pub(crate) fn refit(&mut self, i: usize) {
         let v = &self.views[i];
         if self.doc(v.doc).is_none() {
             return;
