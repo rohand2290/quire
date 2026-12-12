@@ -150,6 +150,12 @@ pub enum Event {
         scale: f32,
     },
     DocOpened(Document),
+    /// The file behind `old` changed and was read again as `doc` (a new id: its tiles are
+    /// new). Views keep their place, zoom and marks.
+    DocReloaded {
+        old: DocId,
+        doc: Document,
+    },
     Key(KeyPress),
     /// Text bounds the core asked for with `FindTextBounds`: per page, the union of its text
     /// in displayed points, or None for a page without text.
