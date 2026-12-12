@@ -141,7 +141,7 @@ fn count_before_g_goes_to_that_page() {
     keys(&mut app, "5G");
     assert_eq!(y(&app), top(4));
     keys(&mut app, "99G");
-    assert_eq!(y(&app), MAX_Y, "past the end clamps to the last page");
+    assert_eq!(y(&app), top(9), "past the end goes to the last page");
 }
 
 #[test]
@@ -378,8 +378,9 @@ fn map_and_unmap_from_the_inputbar() {
     let mut app = app();
     keys(&mut app, ":map x zoom in<CR>x");
     assert!((zoom(&app) - 1.1).abs() < 1e-4);
+    let before = y(&app);
     keys(&mut app, ":unmap j<CR>j");
-    assert_eq!(y(&app), 0.0);
+    assert_eq!(y(&app), before);
 }
 
 // --- Completion ---

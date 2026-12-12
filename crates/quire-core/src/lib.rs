@@ -4,6 +4,8 @@
 //! `App::frame` describes what to draw.
 
 pub mod app;
+pub mod commands;
+mod input;
 pub mod layout;
 pub mod tiles;
 

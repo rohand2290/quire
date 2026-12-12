@@ -1,51 +1,89 @@
 //! The core state machine.
 
 use std::collections::HashSet;
+use std::path::PathBuf;
+use std::time::{Duration, Instant};
 
+use quire_config::{Config, Directive, Value};
+use quire_input::{Lookup, Matcher};
+
+use crate::commands::COMMANDS;
+use crate::input::InputLine;
 use crate::layout::DocLayout;
 use crate::tiles::page_px;
 use crate::{
-    DocId, Document, Effect, Event, Fit, Frame, MAX_ZOOM, MIN_ZOOM, PageQuad, RectF, THUMB_SCALE_MILLI, TILE, TileKey,
-    View,
+    DocId, Document, Effect, Event, Fit, Frame, MAX_ZOOM, MIN_ZOOM, Mode, PageQuad, RectF, THUMB_SCALE_MILLI, TILE,
+    TileKey, View,
 };
 
-/// Options the core needs. The rc file feeds these from M2; M1 uses the built-in defaults.
+/// How long a notification stays in the inputbar line.
+pub const NOTIFICATION_TIME: Duration = Duration::from_secs(2);
+
+/// Options the core reads on every event, derived from the config.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Settings {
-    /// Logical px per mouse-wheel line (`scroll-step`).
+    /// Logical px per j/k and per mouse-wheel line (`scroll-step`).
     pub scroll_step: f64,
     /// Gap between pages in logical px (`page-padding`).
     pub page_padding: f64,
     /// Fit mode for newly opened documents (`adjust-open`).
     pub adjust_open: Fit,
-    /// Factor per `zoom in` / `zoom out` step.
+    /// Factor per `zoom in` / `zoom out` step (`zoom-step`).
     pub zoom_step: f32,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { scroll_step: 40.0, page_padding: 1.0, adjust_open: Fit::Width, zoom_step: 1.1 }
+        Self::from_config(&Config::default())
+    }
+}
+
+impl Settings {
+    pub fn from_config(c: &Config) -> Self {
+        let adjust_open = match c.str("adjust-open") {
+            "none" => Fit::None,
+            "page" => Fit::Page,
+            _ => Fit::Width,
+        };
+        Self {
+            scroll_step: c.int("scroll-step") as f64,
+            page_padding: c.int("page-padding") as f64,
+            adjust_open,
+            zoom_step: 1.0 + c.int("zoom-step") as f32 / 100.0,
+        }
     }
 }
 
 /// One completion row: the text and a description (a command's usage, an option's value).
 pub type CompletionRow = (String, String);
 
-pub type CommandFn = fn(&mut App, args: &[String], count: Option<u32>) -> Result<(), String>;
-
-/// Bindings, menu items and (from M2) `:` commands share this one table.
-pub static COMMANDS: &[(&str, CommandFn, &str)] =
-    &[("zoom", cmd_zoom, "zoom <in|out|reset|PCT>"), ("adjust", cmd_adjust, "adjust <width|page|none>")];
+#[derive(Clone, Debug)]
+struct Notification {
+    text: String,
+    error: bool,
+    until: Option<Instant>,
+}
 
 pub struct App {
     pub settings: Settings,
+    pub config: Config,
     pub docs: Vec<Document>,
     pub views: Vec<View>,
     focused: usize,
-    viewport: (f32, f32),
+    /// The whole window, logical px. Pages get this minus the statusbar line.
+    window: (f32, f32),
     scale: f32,
-    /// The last command error, shown in the inputbar from M2.
+    /// The last command error, for the shell's log.
     pub last_error: Option<String>,
+    home: Option<PathBuf>,
+    pub(crate) mode: Mode,
+    matcher: Matcher,
+    /// When the pending key prefix fires on its own.
+    pending_deadline: Option<Instant>,
+    pub(crate) input: InputLine,
+    notification: Option<Notification>,
+    /// The latest `Event::Tick`.
+    now: Option<Instant>,
 }
 
 /// A spot on a page, as fractions of the page's width and height, used to keep the reader's
@@ -58,46 +96,65 @@ struct Anchor {
 }
 
 impl App {
+    /// A bare core with `settings` and no statusbar: the page area is the whole window.
     pub fn new(settings: Settings) -> Self {
-        Self {
-            settings,
-            docs: Vec::new(),
-            views: Vec::new(),
-            focused: 0,
-            viewport: (800.0, 600.0),
-            scale: 1.0,
-            last_error: None,
-        }
+        let mut config = Config::default();
+        let _ = config.apply(&Directive::Set { name: "statusbar-visible".into(), value: Value::Bool(false) });
+        let mut app = Self::with_config(config);
+        app.settings = settings;
+        app
     }
 
     /// The full app: options, bindings and colors from `config`, with the statusbar.
-    pub fn with_config(config: quire_config::Config) -> Self {
-        let _ = config;
-        Self::new(Settings::default())
+    pub fn with_config(config: Config) -> Self {
+        Self {
+            settings: Settings::from_config(&config),
+            config,
+            docs: Vec::new(),
+            views: Vec::new(),
+            focused: 0,
+            window: (800.0, 600.0),
+            scale: 1.0,
+            last_error: None,
+            home: None,
+            mode: Mode::Normal,
+            matcher: Matcher::default(),
+            pending_deadline: None,
+            input: InputLine::default(),
+            notification: None,
+            now: None,
+        }
     }
 
     /// Home directory, shown as `~` in paths and expanded in `:open ~/x`.
-    pub fn set_home(&mut self, home: Option<std::path::PathBuf>) {
-        let _ = home;
+    pub fn set_home(&mut self, home: Option<PathBuf>) {
+        self.home = home;
     }
 
-    pub fn mode(&self) -> crate::Mode {
-        crate::Mode::Normal
+    pub(crate) fn home(&self) -> Option<&std::path::Path> {
+        self.home.as_deref()
+    }
+
+    pub fn mode(&self) -> Mode {
+        self.mode
     }
 
     /// The inputbar's text, prompt included (":zoom 2"), while it is open.
     pub fn input_text(&self) -> Option<&str> {
-        None
+        (self.mode == Mode::Command).then_some(self.input.text.as_str())
     }
 
     /// The message in the inputbar line and whether it is an error.
     pub fn notification(&self) -> Option<(&str, bool)> {
-        None
+        self.notification.as_ref().map(|n| (n.text.as_str(), n.error))
     }
 
     /// Completion rows (text, description) and the selected row, while the list is open.
     pub fn completion(&self) -> Option<(Vec<CompletionRow>, Option<usize>)> {
-        None
+        if self.mode != Mode::Command {
+            return None;
+        }
+        self.input.completion.as_ref().map(|c| (c.rows.clone(), c.selected))
     }
 
     pub fn focused_view(&self) -> Option<&View> {
@@ -108,21 +165,29 @@ impl App {
         self.docs.iter().find(|d| d.id == id)
     }
 
+    /// Height of one UI text line: 1.5 times the font size at the end of `font`.
+    pub fn line_height(&self) -> f32 {
+        let size = self.config.str("font").rsplit(' ').next().and_then(|s| s.parse::<f32>().ok());
+        (size.filter(|s| s.is_finite() && *s > 0.0).unwrap_or(12.0) * 1.5).round()
+    }
+
+    fn statusbar_visible(&self) -> bool {
+        self.config.bool("statusbar-visible")
+    }
+
+    /// The part of the window pages are drawn in.
+    fn page_area(&self) -> (f32, f32) {
+        let bar = if self.statusbar_visible() { self.line_height() } else { 0.0 };
+        (self.window.0, (self.window.1 - bar).max(0.0))
+    }
+
     pub fn handle(&mut self, ev: Event) -> Vec<Effect> {
+        let mut fx = Vec::new();
         match ev {
             Event::Resize { width, height, scale } => {
-                let old = self.viewport;
-                self.viewport = (width, height);
+                self.window = (width, height);
                 self.scale = scale;
-                let Some(i) = self.focused_index() else {
-                    return vec![];
-                };
-                let anchor = self.anchor_at(i, (old.0 / 2.0) as f64, 0.0);
-                let v = &mut self.views[i];
-                v.viewport = (width, height);
-                v.scale = scale;
-                self.refit(i);
-                self.restore(i, anchor, (width / 2.0) as f64, 0.0);
+                self.relayout();
             }
             Event::DocOpened(doc) => {
                 let view = View {
@@ -130,7 +195,7 @@ impl App {
                     scroll: (0.0, 0.0),
                     zoom: 1.0,
                     fit: self.settings.adjust_open,
-                    viewport: self.viewport,
+                    viewport: self.page_area(),
                     scale: self.scale,
                     pinching: false,
                 };
@@ -165,37 +230,228 @@ impl App {
                 self.views[i].pinching = false;
             }
             Event::Command { name, args, count } => {
-                if self.focused_index().is_none() {
-                    return vec![];
-                }
-                let Some((_, f, _)) = COMMANDS.iter().find(|(n, _, _)| *n == name) else {
-                    self.last_error = Some(format!("unknown command: {name}"));
-                    return vec![];
-                };
-                if let Err(e) = f(self, &args, count) {
-                    self.last_error = Some(e);
-                    return vec![];
+                if let Err(e) = self.run(&name, &args, count, &mut fx) {
+                    self.notify_error(e, &mut fx);
+                    fx.push(Effect::Redraw);
+                    return fx;
                 }
             }
-            Event::Key(_) | Event::Tick(_) | Event::ConfigReloaded { .. } => return vec![],
+            Event::Key(k) => self.key(k, &mut fx),
+            Event::Tick(t) => {
+                if !self.tick(t, &mut fx) {
+                    return fx;
+                }
+            }
+            Event::ConfigReloaded { config, errors } => {
+                self.set_config(*config);
+                self.matcher.reset();
+                self.pending_deadline = None;
+                if let Some(first) = errors.first() {
+                    let more = match errors.len() {
+                        1 => String::new(),
+                        n => format!(" (and {} more)", n - 1),
+                    };
+                    self.notify_error(format!("{first}{more}"), &mut fx);
+                }
+            }
         }
-        match self.focused_index() {
-            Some(i) => vec![Effect::RequestTiles(self.plan(i).0), Effect::Redraw],
-            None => vec![],
+        if let Some(i) = self.focused_index() {
+            fx.push(Effect::RequestTiles(self.plan(i).0));
+        }
+        fx.push(Effect::Redraw);
+        fx
+    }
+
+    fn key(&mut self, k: quire_input::KeyPress, fx: &mut Vec<Effect>) {
+        self.notification = None;
+        if self.mode == Mode::Command {
+            if let Err(e) = self.input_key(k, fx) {
+                self.notify_error(e, fx);
+            }
+            return;
+        }
+        let looked = self.matcher.feed(self.config.keymap(quire_input::Mode::Normal), k);
+        self.pending_deadline = None;
+        match looked {
+            Lookup::Fire { binding, count } => {
+                if let Err(e) = self.run(&binding.command, &binding.args, count, fx) {
+                    self.notify_error(e, fx);
+                }
+            }
+            Lookup::Pending => {
+                // A count alone waits for its command; a key prefix may time out.
+                let text = self.matcher.pending_text();
+                if !text.chars().all(|c| c.is_ascii_digit()) {
+                    let wait = Duration::from_millis(self.config.int("keymap-timeout").max(0) as u64);
+                    self.pending_deadline = self.now.map(|t| t + wait);
+                    fx.push(Effect::WakeAfter(wait));
+                }
+            }
+            Lookup::Unbound => {}
+        }
+    }
+
+    /// Time passed. Returns whether anything changed.
+    fn tick(&mut self, t: Instant, fx: &mut Vec<Effect>) -> bool {
+        self.now = Some(t);
+        let mut changed = false;
+        if self.pending_deadline.is_some_and(|d| t >= d) {
+            self.pending_deadline = None;
+            changed = true;
+            if let Some(Lookup::Fire { binding, count }) =
+                self.matcher.timeout(self.config.keymap(quire_input::Mode::Normal))
+                && let Err(e) = self.run(&binding.command, &binding.args, count, fx)
+            {
+                self.notify_error(e, fx);
+            }
+        }
+        if let Some(n) = &mut self.notification {
+            match n.until {
+                Some(u) if t >= u => {
+                    self.notification = None;
+                    changed = true;
+                }
+                Some(_) => {}
+                None => n.until = Some(t + NOTIFICATION_TIME),
+            }
+        }
+        changed
+    }
+
+    pub(crate) fn notify_error(&mut self, text: String, fx: &mut Vec<Effect>) {
+        self.last_error = Some(text.clone());
+        self.notification = Some(Notification { text, error: true, until: self.now.map(|t| t + NOTIFICATION_TIME) });
+        fx.push(Effect::WakeAfter(NOTIFICATION_TIME));
+    }
+
+    /// Run a command from the shared table (or a `:set`/`:map` line handled by the config).
+    pub(crate) fn run(
+        &mut self,
+        name: &str,
+        args: &[String],
+        count: Option<u32>,
+        fx: &mut Vec<Effect>,
+    ) -> Result<(), String> {
+        let name = if name == "q" { "quit" } else { name };
+        let Some((_, f, _)) = COMMANDS.iter().find(|(n, _, _)| *n == name) else {
+            return Err(format!("unknown command: {name}"));
+        };
+        fx.extend(f(self, args, count)?);
+        Ok(())
+    }
+
+    /// Apply one rc line typed at `:` (set, map, unmap) to the running config.
+    pub(crate) fn apply_line(&mut self, words: &[String]) -> Result<(), String> {
+        if let Some(d) = quire_config::parse_words(words)? {
+            let mut config = self.config.clone();
+            config.apply(&d)?;
+            self.set_config(config);
+        }
+        Ok(())
+    }
+
+    pub(crate) fn set_config(&mut self, config: Config) {
+        self.config = config;
+        self.settings = Settings::from_config(&self.config);
+        self.relayout();
+    }
+
+    /// The page area changed (window, statusbar, padding): refit every view, keeping its place.
+    pub(crate) fn relayout(&mut self) {
+        let area = self.page_area();
+        let scale = self.scale;
+        for i in 0..self.views.len() {
+            let old_w = self.views[i].viewport.0;
+            let anchor = self.anchor_at(i, (old_w / 2.0) as f64, 0.0);
+            let v = &mut self.views[i];
+            v.viewport = area;
+            v.scale = scale;
+            self.refit(i);
+            self.restore(i, anchor, (area.0 / 2.0) as f64, 0.0);
         }
     }
 
     pub fn frame(&self) -> Frame {
         let pages = self.focused_index().map(|i| self.plan(i).1).unwrap_or_default();
-        Frame { viewport: self.viewport, scale: self.scale, pages, ui: vec![] }
+        Frame { viewport: self.window, scale: self.scale, pages, ui: self.ui() }
     }
 
-    fn focused_index(&self) -> Option<usize> {
+    fn ui(&self) -> Vec<quire_ui::Item> {
+        let c = |n: &str| self.config.color(n);
+        let (w, h) = self.window;
+        let lh = self.line_height();
+        let y = h - lh;
+        if self.mode == Mode::Command {
+            let mut out =
+                quire_ui::input(w, y, lh, &self.input.text, self.input.cursor, c("inputbar-bg"), c("inputbar-fg"));
+            if let Some(comp) = &self.input.completion {
+                let colors = quire_ui::CompletionColors {
+                    bg: c("completion-bg"),
+                    fg: c("completion-fg"),
+                    highlight_bg: c("completion-highlight-bg"),
+                    highlight_fg: c("completion-highlight-fg"),
+                };
+                let max = self.config.int("n-completion-items").max(1) as usize;
+                out.extend(quire_ui::completion(w, y, lh, &comp.rows, comp.selected, max, &colors));
+            }
+            return out;
+        }
+        if let Some(n) = &self.notification {
+            let (bg, fg) = if n.error {
+                (c("notification-error-bg"), c("notification-error-fg"))
+            } else {
+                (c("notification-bg"), c("notification-fg"))
+            };
+            return quire_ui::bar(w, y, lh, &quire_ui::Line { left: &n.text, right: "", bg, fg });
+        }
+        if !self.statusbar_visible() {
+            return vec![];
+        }
+        let (left, right) = self.statusbar_text();
+        quire_ui::bar(
+            w,
+            y,
+            lh,
+            &quire_ui::Line { left: &left, right: &right, bg: c("statusbar-bg"), fg: c("statusbar-fg") },
+        )
+    }
+
+    /// Left: the path with `~` for home. Right: pending keys, `[label (n/total)]`, zoom.
+    pub fn statusbar_text(&self) -> (String, String) {
+        let mut right = self.matcher.pending_text();
+        let Some(i) = self.focused_index() else { return (String::new(), right) };
+        let v = &self.views[i];
+        let Some(doc) = self.doc(v.doc) else { return (String::new(), right) };
+        let path = match self.home.as_deref().and_then(|h| doc.path.strip_prefix(h).ok()) {
+            Some(rest) => format!("~/{}", rest.display()),
+            None => doc.path.display().to_string(),
+        };
+        let page = self.current_page(i);
+        let n = page + 1;
+        let total = doc.pages.len();
+        let label = doc.pages.get(page).and_then(|p| p.label.as_deref()).filter(|l| *l != n.to_string());
+        if !right.is_empty() {
+            right.push_str("  ");
+        }
+        match label {
+            Some(l) if self.config.bool("use-page-labels") => right.push_str(&format!("[{l} ({n}/{total})]")),
+            _ => right.push_str(&format!("[{n}/{total}]")),
+        }
+        right.push_str(&format!("  {}%", (v.zoom * 100.0).round()));
+        (path, right)
+    }
+
+    /// The page at the top of the view.
+    pub(crate) fn current_page(&self, i: usize) -> usize {
+        self.layout(i).page_at_y(self.views[i].scroll.1.max(0.0))
+    }
+
+    pub(crate) fn focused_index(&self) -> Option<usize> {
         let v = self.views.get(self.focused)?;
         self.doc(v.doc).map(|_| self.focused)
     }
 
-    fn layout(&self, i: usize) -> DocLayout {
+    pub(crate) fn layout(&self, i: usize) -> DocLayout {
         let v = &self.views[i];
         let pages = self.doc(v.doc).map(|d| d.pages.as_slice()).unwrap_or(&[]);
         DocLayout::new(pages, v.zoom as f64, self.settings.page_padding)
@@ -219,7 +475,7 @@ impl App {
         self.views[i].zoom = zoom.clamp(MIN_ZOOM, MAX_ZOOM);
     }
 
-    fn clamp(&mut self, i: usize) {
+    pub(crate) fn clamp(&mut self, i: usize) {
         let l = self.layout(i);
         let v = &mut self.views[i];
         let (vw, vh) = (v.viewport.0 as f64, v.viewport.1 as f64);
@@ -251,7 +507,7 @@ impl App {
         self.clamp(i);
     }
 
-    fn zoom_about(&mut self, i: usize, zoom: f32, at: (f64, f64)) {
+    pub(crate) fn zoom_about(&mut self, i: usize, zoom: f32, at: (f64, f64)) {
         let anchor = self.anchor_at(i, at.0, at.1);
         let v = &mut self.views[i];
         v.zoom = zoom.clamp(MIN_ZOOM, MAX_ZOOM);
@@ -259,7 +515,7 @@ impl App {
         self.restore(i, anchor, at.0, at.1);
     }
 
-    fn set_fit(&mut self, i: usize, fit: Fit) {
+    pub(crate) fn set_fit(&mut self, i: usize, fit: Fit) {
         let (vw, vh) = self.views[i].viewport;
         let center = ((vw / 2.0) as f64, (vh / 2.0) as f64);
         let anchor = self.anchor_at(i, center.0, center.1);
@@ -375,38 +631,4 @@ impl App {
 fn sharp_scale_milli(scale: f64, pinching: bool) -> u32 {
     let s = if pinching && scale > 0.0 { 2f64.powf((scale.log2() * 4.0 - 1e-9).ceil() / 4.0) } else { scale };
     (s * 1000.0).round().max(1.0) as u32
-}
-
-fn focused(app: &App) -> usize {
-    app.focused_index().expect("commands run only with a document open")
-}
-
-fn cmd_zoom(app: &mut App, args: &[String], _count: Option<u32>) -> Result<(), String> {
-    let i = focused(app);
-    let cur = app.views[i].zoom;
-    let zoom = match args.first().map(String::as_str) {
-        Some("in") => cur * app.settings.zoom_step,
-        Some("out") => cur / app.settings.zoom_step,
-        Some("reset") => 1.0,
-        Some(pct) => match pct.trim_end_matches('%').parse::<f32>() {
-            Ok(p) if p.is_finite() && p > 0.0 => p / 100.0,
-            _ => return Err(format!("zoom: bad argument {pct:?}")),
-        },
-        None => return Err("zoom: missing argument".into()),
-    };
-    let (vw, vh) = app.views[i].viewport;
-    app.zoom_about(i, zoom, ((vw / 2.0) as f64, (vh / 2.0) as f64));
-    Ok(())
-}
-
-fn cmd_adjust(app: &mut App, args: &[String], _count: Option<u32>) -> Result<(), String> {
-    let fit = match args.first().map(String::as_str) {
-        Some("width") => Fit::Width,
-        Some("page") => Fit::Page,
-        Some("none") => Fit::None,
-        other => return Err(format!("adjust: bad argument {other:?}")),
-    };
-    let i = focused(app);
-    app.set_fit(i, fit);
-    Ok(())
 }

@@ -1,0 +1,222 @@
+//! The command table. Key bindings, menu items and `:` lines all run commands from here, so
+//! anything bindable is also typeable and the other way round.
+
+use quire_config::{Directive, Value};
+
+use crate::{App, Effect, Fit, Mode};
+
+pub type CommandFn = fn(&mut App, args: &[String], count: Option<u32>) -> Result<Vec<Effect>, String>;
+
+/// Name, function, usage (shown in completion). Sorted by name.
+pub static COMMANDS: &[(&str, CommandFn, &str)] = &[
+    ("abort", cmd_abort, "abort: clear pending keys and messages"),
+    ("adjust", cmd_adjust, "adjust <width|page|none>"),
+    ("focus_inputbar", cmd_focus_inputbar, "focus_inputbar [text]"),
+    ("fullscreen", cmd_fullscreen, "toggle full screen"),
+    ("goto", cmd_goto, "goto <top|bottom>, or page N with a count"),
+    ("map", cmd_map, "map [mode] <keys> <command> [args]"),
+    ("navigate", cmd_navigate, "navigate <next|previous> page"),
+    ("open", cmd_open, "open <path>"),
+    ("page", cmd_page, "page <n>"),
+    ("quit", cmd_quit, "quit"),
+    ("scroll", cmd_scroll, "scroll <down|up|left|right|half-down|half-up|full-down|full-up|page-top|page-bottom>"),
+    ("set", cmd_set, "set <option> <value>"),
+    ("source", cmd_source, "read the rc file again"),
+    ("toggle_statusbar", cmd_toggle_statusbar, "show or hide the statusbar"),
+    ("unmap", cmd_unmap, "unmap [mode] <keys>"),
+    ("zoom", cmd_zoom, "zoom <in|out|reset|PCT>"),
+];
+
+type Out = Result<Vec<Effect>, String>;
+
+fn arg(args: &[String]) -> Option<&str> {
+    args.first().map(String::as_str)
+}
+
+/// Scroll the focused view so page `page` (0-based, clamped) is at the top.
+fn to_page(app: &mut App, i: usize, page: usize) {
+    let l = app.layout(i);
+    let Some(last) = l.pages.len().checked_sub(1) else { return };
+    app.views[i].scroll.1 = l.pages[page.min(last)][1];
+    app.clamp(i);
+}
+
+fn cmd_scroll(app: &mut App, args: &[String], count: Option<u32>) -> Out {
+    let a = arg(args);
+    let Some(i) = app.focused_index() else { return Ok(vec![]) };
+    let n = count.unwrap_or(1) as f64;
+    let step = app.settings.scroll_step;
+    let page_h = app.views[i].viewport.1 as f64;
+    let l = app.layout(i);
+    let cur = l.pages.get(app.current_page(i)).copied().unwrap_or_default();
+    let v = &mut app.views[i];
+    match a {
+        Some("down") => v.scroll.1 += step * n,
+        Some("up") => v.scroll.1 -= step * n,
+        Some("left") => v.scroll.0 -= step * n,
+        Some("right") => v.scroll.0 += step * n,
+        Some("half-down") => v.scroll.1 += page_h / 2.0 * n,
+        Some("half-up") => v.scroll.1 -= page_h / 2.0 * n,
+        Some("full-down") => v.scroll.1 += page_h * n,
+        Some("full-up") => v.scroll.1 -= page_h * n,
+        Some("page-top") => v.scroll.1 = cur[1],
+        Some("page-bottom") => v.scroll.1 = cur[1] + cur[3] - page_h,
+        other => return Err(format!("scroll: bad argument {other:?}")),
+    }
+    app.clamp(i);
+    Ok(vec![])
+}
+
+fn cmd_navigate(app: &mut App, args: &[String], count: Option<u32>) -> Out {
+    let a = arg(args);
+    let Some(i) = app.focused_index() else { return Ok(vec![]) };
+    let n = count.unwrap_or(1) as usize;
+    let cur = app.current_page(i);
+    let target = match a {
+        Some("next") => cur + n,
+        Some("previous") => {
+            // From inside a page, the first step goes to that page's own top.
+            let top = app.layout(i).pages.get(cur).map(|p| p[1]).unwrap_or(0.0);
+            let inside = app.views[i].scroll.1 > top + 0.5;
+            cur.saturating_sub(if inside { n - 1 } else { n })
+        }
+        other => return Err(format!("navigate: bad argument {other:?}")),
+    };
+    to_page(app, i, target);
+    Ok(vec![])
+}
+
+fn cmd_goto(app: &mut App, args: &[String], count: Option<u32>) -> Out {
+    let a = arg(args);
+    if !matches!(a, Some("top" | "bottom")) {
+        return Err(format!("goto: bad argument {a:?}"));
+    }
+    let Some(i) = app.focused_index() else { return Ok(vec![]) };
+    match (count, a) {
+        (Some(n), _) => to_page(app, i, (n as usize).saturating_sub(1)),
+        (None, Some("top")) => {
+            app.views[i].scroll.1 = 0.0;
+            app.clamp(i);
+        }
+        _ => {
+            app.views[i].scroll.1 = f64::INFINITY;
+            app.clamp(i);
+        }
+    }
+    Ok(vec![])
+}
+
+fn cmd_page(app: &mut App, args: &[String], _count: Option<u32>) -> Out {
+    let n = arg(args).and_then(|s| s.parse::<usize>().ok()).filter(|n| *n >= 1);
+    let Some(n) = n else { return Err(format!("page: expected a page number, got {:?}", arg(args))) };
+    if let Some(i) = app.focused_index() {
+        to_page(app, i, n - 1);
+    }
+    Ok(vec![])
+}
+
+fn cmd_zoom(app: &mut App, args: &[String], count: Option<u32>) -> Out {
+    let a = arg(args);
+    let step = app.settings.zoom_step.powi(count.unwrap_or(1).min(100) as i32);
+    let Some(i) = app.focused_index() else { return Ok(vec![]) };
+    let cur = app.views[i].zoom;
+    let zoom = match a {
+        Some("in") => cur * step,
+        Some("out") => cur / step,
+        Some("reset") => 1.0,
+        Some(pct) => match pct.trim_end_matches('%').parse::<f32>() {
+            Ok(p) if p.is_finite() && p > 0.0 => p / 100.0,
+            _ => return Err(format!("zoom: bad argument {pct:?}")),
+        },
+        None => return Err("zoom: missing argument".into()),
+    };
+    let (vw, vh) = app.views[i].viewport;
+    app.zoom_about(i, zoom, ((vw / 2.0) as f64, (vh / 2.0) as f64));
+    Ok(vec![])
+}
+
+fn cmd_adjust(app: &mut App, args: &[String], _count: Option<u32>) -> Out {
+    let fit = match arg(args) {
+        Some("width") => Fit::Width,
+        Some("page") => Fit::Page,
+        Some("none") => Fit::None,
+        other => return Err(format!("adjust: bad argument {other:?}")),
+    };
+    if let Some(i) = app.focused_index() {
+        app.set_fit(i, fit);
+    }
+    Ok(vec![])
+}
+
+fn cmd_toggle_statusbar(app: &mut App, _args: &[String], _count: Option<u32>) -> Out {
+    let mut c = app.config.clone();
+    let shown = c.bool("statusbar-visible");
+    c.apply(&Directive::Set { name: "statusbar-visible".into(), value: Value::Bool(!shown) })?;
+    app.set_config(c);
+    Ok(vec![])
+}
+
+fn cmd_focus_inputbar(app: &mut App, args: &[String], _count: Option<u32>) -> Out {
+    let text = arg(args).unwrap_or(":");
+    let text = if text.starts_with(':') { text.to_string() } else { format!(":{text}") };
+    app.mode = Mode::Command;
+    app.input.set(&text);
+    Ok(vec![])
+}
+
+fn cmd_abort(app: &mut App, _args: &[String], _count: Option<u32>) -> Out {
+    app.mode = Mode::Normal;
+    app.input = Default::default();
+    Ok(vec![])
+}
+
+fn cmd_open(app: &mut App, args: &[String], _count: Option<u32>) -> Out {
+    if args.is_empty() {
+        return Err("open: missing path".into());
+    }
+    let path = quire_config::expand_path(&args.join(" "), None, app.home());
+    Ok(vec![Effect::OpenDocument(path)])
+}
+
+fn config_line(app: &mut App, cmd: &str, args: &[String]) -> Out {
+    let mut words = vec![cmd.to_string()];
+    words.extend(args.iter().cloned());
+    app.apply_line(&words)?;
+    Ok(vec![])
+}
+
+fn cmd_set(app: &mut App, args: &[String], _count: Option<u32>) -> Out {
+    config_line(app, "set", args)
+}
+
+fn cmd_map(app: &mut App, args: &[String], _count: Option<u32>) -> Out {
+    config_line(app, "map", args)
+}
+
+fn cmd_unmap(app: &mut App, args: &[String], _count: Option<u32>) -> Out {
+    config_line(app, "unmap", args)
+}
+
+fn cmd_source(_app: &mut App, _args: &[String], _count: Option<u32>) -> Out {
+    Ok(vec![Effect::SourceConfig])
+}
+
+fn cmd_fullscreen(_app: &mut App, _args: &[String], _count: Option<u32>) -> Out {
+    Ok(vec![Effect::ToggleFullscreen])
+}
+
+fn cmd_quit(_app: &mut App, _args: &[String], _count: Option<u32>) -> Out {
+    Ok(vec![Effect::Quit])
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn table_is_sorted_and_unique() {
+        let names: Vec<_> = super::COMMANDS.iter().map(|c| c.0).collect();
+        let mut sorted = names.clone();
+        sorted.sort();
+        sorted.dedup();
+        assert_eq!(names, sorted);
+    }
+}
