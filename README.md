@@ -9,7 +9,8 @@ A fast, keyboard-driven PDF reader for macOS, written in Rust. It has the minima
 and vim keys of zathura, plus sioyek-style tools for reading papers and problem sets:
 reference previews, a reading ruler, split view and highlights.
 
-PDFKit handles the PDFs, AppKit the window, and wgpu on Metal the drawing.
+PDFKit handles the PDFs, AppKit the window, and wgpu on Metal the drawing. See
+[ARCHITECTURE.md](ARCHITECTURE.md) for how the crates fit together.
 
 ## Features
 
