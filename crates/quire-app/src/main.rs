@@ -6,6 +6,8 @@ mod bench;
 #[cfg(target_os = "macos")]
 mod canvas;
 #[cfg(target_os = "macos")]
+mod chrome;
+#[cfg(target_os = "macos")]
 mod config;
 #[cfg(target_os = "macos")]
 mod menu;
