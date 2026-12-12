@@ -332,8 +332,49 @@ fn parse_group(g: &str) -> Option<KeyPress> {
 /// `characters` and `chars_ignoring` its `charactersIgnoringModifiers`. None for keys Quire
 /// has no name for (bare modifiers, dead keys).
 pub fn from_mac(key_code: u16, chars: &str, chars_ignoring: &str, mods: Mods) -> Option<KeyPress> {
-    let _ = (key_code, chars, chars_ignoring, mods);
-    None
+    let named = match key_code {
+        53 => Some(Key::Esc),
+        36 | 76 => Some(Key::Enter),
+        48 => Some(Key::Tab),
+        51 => Some(Key::Backspace),
+        49 => Some(Key::Space),
+        126 => Some(Key::Up),
+        125 => Some(Key::Down),
+        123 => Some(Key::Left),
+        124 => Some(Key::Right),
+        116 => Some(Key::PageUp),
+        121 => Some(Key::PageDown),
+        115 => Some(Key::Home),
+        119 => Some(Key::End),
+        122 => Some(Key::F(1)),
+        120 => Some(Key::F(2)),
+        99 => Some(Key::F(3)),
+        118 => Some(Key::F(4)),
+        96 => Some(Key::F(5)),
+        97 => Some(Key::F(6)),
+        98 => Some(Key::F(7)),
+        100 => Some(Key::F(8)),
+        101 => Some(Key::F(9)),
+        109 => Some(Key::F(10)),
+        103 => Some(Key::F(11)),
+        111 => Some(Key::F(12)),
+        _ => None,
+    };
+    if let Some(key) = named {
+        return Some(KeyPress { key, mods });
+    }
+    // With Control, Command or Option, `characters` is a control code or an Option glyph;
+    // the binding names the plain key.
+    let modified = mods.ctrl || mods.cmd || mods.alt;
+    let source = if modified { chars_ignoring } else { chars };
+    let mut it = source.chars();
+    let (Some(c), None) = (it.next(), it.next()) else { return None };
+    // AppKit puts arrows and function keys in the private use area U+F700..U+F8FF.
+    if c.is_control() || ('\u{f700}'..='\u{f8ff}').contains(&c) {
+        return None;
+    }
+    let c = if modified && c.is_ascii_alphabetic() { c.to_ascii_lowercase() } else { c };
+    Some(KeyPress { key: Key::Char(c), mods: Mods { shift: false, ..mods } })
 }
 
 #[cfg(test)]
