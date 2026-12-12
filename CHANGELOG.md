@@ -1,5 +1,13 @@
 # Changelog
 
+## M6 polish and ship (in progress)
+
+- Homebrew cask: `Casks/quire.rb` installs `Quire.app` from the GitHub release zip and
+  clears its quarantine flag, since the app is ad-hoc signed rather than notarized.
+  `scripts/release.sh` builds a universal (arm64 and x86_64) bundle, zips it to
+  `target/dist/Quire-<version>.zip` and writes the cask's version and sha256 from
+  `scripts/quire.rb.in`. `UNIVERSAL=1 scripts/bundle.sh` builds the universal bundle alone.
+
 ## M5 paper tools (v0.0.0-m5)
 
 - Split view: `Ctrl-w v` or `:split` shows the document twice, `:split <path>` another PDF;

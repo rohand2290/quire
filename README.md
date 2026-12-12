@@ -27,7 +27,18 @@ PDFKit handles the PDFs, AppKit the window, and wgpu on Metal the drawing.
 
 ## Installation
 
-You need macOS 14 or later and a stable [Rust toolchain](https://rustup.rs).
+You need macOS 14 or later. With [Homebrew](https://brew.sh):
+
+```sh
+brew tap rohand2290/quire https://github.com/rohand2290/quire
+brew trust rohand2290/quire
+brew install --cask rohand2290/quire/quire
+```
+
+Quire is ad-hoc signed, not notarized, so the cask clears the quarantine flag that would
+make Gatekeeper refuse to open it.
+
+To build from source you need a stable [Rust toolchain](https://rustup.rs):
 
 ```sh
 git clone https://github.com/rohand2290/quire.git
