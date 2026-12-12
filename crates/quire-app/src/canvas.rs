@@ -384,7 +384,7 @@ impl CanvasView {
                     self.send(Event::Links { doc, links: links.unwrap_or_default() });
                 }
                 Effect::OpenUrl(url) => open_url(&url),
-                Effect::RequestTiles(_) | Effect::Redraw => {}
+                Effect::RequestTiles(_) | Effect::Redraw | Effect::FindOutline { .. } => {}
             }
         }
     }

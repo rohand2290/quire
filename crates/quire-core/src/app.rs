@@ -185,6 +185,11 @@ impl App {
         self.input.completion.as_ref().map(|c| (c.rows.clone(), c.selected))
     }
 
+    /// The open picker (outline, bookmarks, files): its input line, rows and selected row.
+    pub fn picker(&self) -> Option<(String, Vec<CompletionRow>, usize)> {
+        None
+    }
+
     /// Marks set in the focused document, by letter.
     pub fn marks(&self) -> Vec<(char, crate::Pos)> {
         let Some(v) = self.focused_view() else { return vec![] };
@@ -281,6 +286,7 @@ impl App {
             Event::DocReloaded { old, doc } => self.reload(old, doc, &mut fx),
             Event::SearchResults { doc, query, hits } => self.search_results(doc, &query, hits, &mut fx),
             Event::Links { doc, links } => self.links_arrived(doc, links, &mut fx),
+            Event::Outline { .. } => {}
             Event::TextBounds { doc, bounds } => {
                 for (p, b) in bounds {
                     self.text_bounds.insert((doc, p), b);

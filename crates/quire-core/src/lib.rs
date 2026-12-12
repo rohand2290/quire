@@ -194,6 +194,11 @@ pub enum Event {
         doc: DocId,
         links: Vec<(PageIndex, Vec<Link>)>,
     },
+    /// The document's outline, asked for with `FindOutline`.
+    Outline {
+        doc: DocId,
+        items: Vec<OutlineItem>,
+    },
     /// Something the shell did for this window failed (`:open` of a missing file).
     Error(String),
     /// The current time. The shell sends one before each key press and when a `WakeAfter`
@@ -238,6 +243,10 @@ pub enum Effect {
     FindLinks {
         doc: DocId,
         pages: Vec<PageIndex>,
+    },
+    /// Read the document's outline and answer with `Event::Outline`.
+    FindOutline {
+        doc: DocId,
     },
     /// Open a web link in the default browser.
     OpenUrl(String),
