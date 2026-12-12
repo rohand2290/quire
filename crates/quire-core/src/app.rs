@@ -166,6 +166,11 @@ impl App {
         self.input.completion.as_ref().map(|c| (c.rows.clone(), c.selected))
     }
 
+    /// Marks set in the focused document, by letter.
+    pub fn marks(&self) -> Vec<(char, crate::Pos)> {
+        Vec::new()
+    }
+
     pub fn focused_view(&self) -> Option<&View> {
         self.views.get(self.focused)
     }

@@ -100,6 +100,14 @@ pub struct View {
     pub pinching: bool,
 }
 
+/// A reading position that survives zoom, resize and layout changes: a page and how far
+/// down it the top of the view is, as a fraction of the page's height.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Pos {
+    pub page: PageIndex,
+    pub fy: f64,
+}
+
 /// Square tile edge in device pixels.
 pub const TILE: u32 = 1024;
 /// Scale (device px per point, times 1000) of the small whole-page placeholder rendered for
