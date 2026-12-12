@@ -1,5 +1,22 @@
 # Changelog
 
+## M2 zathura-style UI (v0.0.0-m2)
+
+- Keys: a keymap trie per mode with counts (`3j`, `12G`) and a 1-second timeout for an
+  ambiguous prefix; every binding is a `map` line in `assets/default.quirerc`.
+- One command table for bindings, menu items and `:` lines: scroll, navigate, goto, page,
+  zoom, adjust, toggle_statusbar, fullscreen, focus_inputbar, abort, open, set, map, unmap,
+  source, quit.
+- Statusbar with the path (`~` for home), `[page/total]` with the page label when it differs,
+  zoom and pending keys; `Ctrl-n` hides it and gives the pages the line back.
+- Inputbar with line editing, Tab / Shift-Tab completion of commands and `:set` options, and
+  a completion list that grows upward. Errors flash in the inputbar line for 2 seconds.
+- quirerc: `set`, `map`, `unmap`, `unmap-all`, `include`, quoted values, every color an
+  option. Loaded at launch and re-read within a second when it or an include changes, or
+  on `:source`; bad lines are skipped and reported with their line number.
+- UI text is rasterized by AppKit in the configured `font` and tinted on the GPU; UI rects
+  and text draw over the page tiles.
+
 ## M1 viewer core (v0.0.0-m1)
 
 - Core state machine: continuous layout, trackpad and wheel scrolling, pinch zoom around the

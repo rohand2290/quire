@@ -6,30 +6,70 @@ sioyek-style tools for papers and problem sets. PDFKit does the PDF work, AppKit
 
 The design and build plan lives in `Rust PDF reader for macOS design and build plan.md`.
 
-## Status: M1 (viewer core)
+## Status: M2 (zathura-style UI)
 
 - Opens a PDF from the command line, Finder (Open With, double-click), `open -a`, the Dock,
-  or File > Open (Cmd-O). Closing a window releases its document and tiles.
-- Continuous vertical scrolling through every page with the trackpad or mouse wheel.
-- Pinch to zoom around the cursor; zoom and fit modes from the View menu.
-- Pages render on 3 background threads in 1024 px tiles at the exact Retina scale, into a
-  512 MB GPU tile cache. A small thumbnail of every nearby page renders first, so the screen
-  never shows an empty page; while zooming, the nearest cached scale stands in until sharp
-  tiles arrive.
-- The display link runs only while something changes, so an idle window uses no CPU.
+  File > Open (Cmd-O) or `:open`. Closing a window releases its document and tiles.
+- Continuous vertical scrolling, pinch zoom, fit width and fit page; pages render on
+  background threads in tiles, with placeholders so the screen never shows an empty page.
+- Vim-style keys with counts (`3j`, `12G`) and a 1-second timeout for ambiguous prefixes.
+- A one-line statusbar (path, `[page/total]` with the page label when it differs, zoom, and
+  pending keys) and a `:` inputbar with Tab completion of commands and `:set` options.
+- `~/.config/quire/quirerc` (or `$XDG_CONFIG_HOME/quire/quirerc`) sets options, colors and
+  key bindings, and is re-read within a second whenever it or a file it includes changes.
+  Bad lines are skipped and reported in the inputbar with their line number.
 
-Not yet: keyboard bindings, the rc file, statusbar and themes (M2 and M3).
+Not yet: search, link hints, outline, marks (M4); recoloring and themes (M3).
 
-## Shortcuts
+## Keys
+
+Every key below is a `map` line in `assets/default.quirerc` and can be remapped or unmapped.
+A count before a key repeats it, or for `G` picks the page.
 
 | Keys | Action |
 | --- | --- |
-| Trackpad scroll, mouse wheel | Scroll (wheel: 40 px per line) |
-| Pinch | Zoom around the cursor |
-| Cmd-= / Cmd-- / Cmd-0 | Zoom in / out (10 % steps) / 100 % |
-| Cmd-1 / Cmd-2 | Fit width / fit page |
-| Ctrl-Cmd-F | Full screen |
+| `j` `k` `h` `l`, arrows | Scroll by `scroll-step` |
+| `Ctrl-d` `Ctrl-u` | Half a screen down / up |
+| `Space` `Shift-Space`, `Ctrl-f` `Ctrl-b` | A screen down / up |
+| `J` `K`, `PageDown` `PageUp` | Next / previous page |
+| `gg` `G`, `Home` `End`, `<n>G` | First / last page, page n |
+| `H` `L` | Top / bottom of the current page |
+| `+` `-` `=` | Zoom in / out (`zoom-step` %) / 100 % |
+| `a` `s` | Fit page / fit width |
+| `Ctrl-n` | Toggle the statusbar |
+| `F11`, `Ctrl-Cmd-F` | Full screen |
+| `:` | Command line |
+| `o` | `:open ` |
+| `Esc` | Clear pending keys and messages |
+| `q` | Quit |
+| Trackpad scroll, mouse wheel, pinch | Scroll, zoom around the cursor |
+| Cmd-= / Cmd-- / Cmd-0, Cmd-1 / Cmd-2 | Zoom in / out / 100 %, fit width / fit page |
 | Cmd-O, Cmd-W, Cmd-Q | Open, close, quit |
+
+In the inputbar: `Tab` / `Shift-Tab` complete, `Left` `Right` `Home` `End` `Ctrl-a` `Ctrl-e`
+move, `Backspace` `Ctrl-w` `Ctrl-u` delete, `Enter` runs, `Esc` cancels.
+
+## Commands
+
+Typed after `:`, and usable as the target of any `map` line.
+
+| Command | Does |
+| --- | --- |
+| `abort` | Clear pending keys and messages |
+| `adjust width\|page\|none` | Fit mode |
+| `focus_inputbar [text]` | Open the inputbar with `text` typed |
+| `fullscreen` | Toggle full screen |
+| `goto top\|bottom` | First / last page; with a count, that page |
+| `map [mode] <keys> <command> [args]`, `unmap [mode] <keys>` | Change bindings for this session |
+| `navigate next\|previous` | Next / previous page |
+| `open <path>` | Open a PDF in a new window (`~` expands) |
+| `page <n>` | Go to page n |
+| `quit`, `q` | Quit |
+| `scroll down\|up\|left\|right\|half-down\|half-up\|full-down\|full-up\|page-top\|page-bottom` | Scroll |
+| `set <option> <value>` | Change an option for this session |
+| `source` | Read the rc again |
+| `toggle_statusbar` | Show or hide the statusbar |
+| `zoom in\|out\|reset\|<percent>` | Zoom |
 
 ## Build and run
 
@@ -44,8 +84,69 @@ Regenerate the icon with `swift scripts/make_icon.swift`. Fixtures are described
 
 ## Options
 
-None yet: the rc file arrives in M2. Built-in defaults: `scroll-step 40`, `page-padding 1`,
-`adjust-open width`, `render-threads 3` (override with `QUIRE_RENDER_THREADS`), `cache-size 512`.
+Set with `set <option> <value>` in the rc or at `:`. Colors are `#rrggbb`, `#rrggbbaa` or
+`rgba(r,g,b,a)`. Options marked with a milestone are parsed now and take effect then.
+
+| Option | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `font` | string | `Menlo 12` | UI font family and size |
+| `page-padding` | int 0..200 | `1` | Gap between pages in px |
+| `scroll-step` | int 1..10000 | `40` | Points per j/k |
+| `zoom-step` | int 1..100 | `10` | Percent per zoom in/out |
+| `keymap-timeout` | int 0..10000 | `1000` | ms before an ambiguous key prefix fires |
+| `statusbar-visible` | bool | `true` | Show the statusbar |
+| `n-completion-items` | int 1..100 | `15` | Completion list height in lines |
+| `recolor` | bool | `false` | Recolor pages (M3) |
+| `recolor-darkcolor` | color | `#ebdbb2` | Ink becomes this (M3) |
+| `recolor-lightcolor` | color | `#1d2021` | Paper becomes this (M3) |
+| `recolor-keephue` | bool | `false` | Keep hue of colored content (M3) |
+| `recolor-images` | bool | `false` | Also recolor raster images (M5) |
+| `recolor-gamma` | number 0.1..10.0 | `1.0` | Lightness curve (M3) |
+| `render-threads` | int 1..32 | `3` | Render worker count (at launch) |
+| `cache-size` | int 64..65536 | `512` | Tile cache in MB (at launch) |
+| `reload-debounce` | int 0..10000 | `150` | ms of quiet before auto-reload (M4) |
+| `use-page-labels` | bool | `true` | Use the PDF's page labels |
+| `window-title-basename` | bool | `false` | Window title shows the file name only (M4) |
+| `default-bg` | color | `#1d2021` | Canvas color |
+| `default-fg` | color | `#ebdbb2` | Canvas text color (M4) |
+| `statusbar-bg` | color | `#282828` | Statusbar background |
+| `statusbar-fg` | color | `#ebdbb2` | Statusbar text |
+| `inputbar-bg` | color | `#1d2021` | Inputbar background |
+| `inputbar-fg` | color | `#ebdbb2` | Inputbar text |
+| `completion-bg` | color | `#282828` | Completion background |
+| `completion-fg` | color | `#ebdbb2` | Completion text |
+| `completion-highlight-bg` | color | `#458588` | Selected completion background |
+| `completion-highlight-fg` | color | `#ebdbb2` | Selected completion text |
+| `completion-group-bg` | color | `#1d2021` | Completion group header background (M4) |
+| `completion-group-fg` | color | `#a89984` | Completion group header text (M4) |
+| `notification-bg` | color | `#282828` | Message background |
+| `notification-fg` | color | `#ebdbb2` | Message text |
+| `notification-error-bg` | color | `#cc241d` | Error background |
+| `notification-error-fg` | color | `#ebdbb2` | Error text |
+| `notification-warning-bg` | color | `#d79921` | Warning background (M4) |
+| `notification-warning-fg` | color | `#1d2021` | Warning text (M4) |
+| `highlight-color` | color | `rgba(250,189,47,0.5)` | Search match (M4) |
+| `highlight-active-color` | color | `rgba(254,128,25,0.5)` | Current search match (M4) |
+| `highlight-fg` | color | `#1d2021` | Hint label text (M4) |
+| `selection-color` | color | `rgba(69,133,136,0.4)` | Text selection (M4) |
+| `index-bg` | color | `#1d2021` | Outline background (M4) |
+| `index-fg` | color | `#ebdbb2` | Outline text (M4) |
+| `index-active-bg` | color | `#458588` | Selected outline entry (M4) |
+| `index-active-fg` | color | `#ebdbb2` | Selected outline entry text (M4) |
+| `ruler-color` | color | `rgba(250,189,47,0.25)` | Reading ruler (M5) |
+| `ruler-dim` | number 0.0..1.0 | `0.5` | Dimming outside the ruler (M5) |
+
+`QUIRE_RENDER_THREADS` overrides `render-threads`. An example rc:
+
+```
+set font          "JetBrains Mono 13"
+set scroll-step   60
+set statusbar-bg  "#3c3836"
+map <C-d>         scroll half-down
+map D             zoom 150
+unmap q
+map ZZ            quit
+```
 
 ## Benchmark mode
 
@@ -66,5 +167,5 @@ QUIRE_BENCH=zoom ./target/release/quire tests/fixtures/text-paper.pdf
 
 ```sh
 cargo test --workspace        # macOS: all crates, including PDFKit and offscreen GPU tests
-cargo test -p quire-core -p quire-render   # any OS
+cargo test -p quire-core -p quire-config -p quire-input -p quire-ui -p quire-render   # any OS
 ```
