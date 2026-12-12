@@ -130,6 +130,25 @@ pub struct Pos {
     pub fy: f64,
 }
 
+/// What is remembered about a document between launches.
+#[derive(Clone, Debug, PartialEq)]
+pub struct DocState {
+    pub pos: Pos,
+    pub zoom: f32,
+    pub fit: Fit,
+    pub dual: bool,
+    pub rotation: u16,
+    pub marks: Vec<(char, Pos)>,
+}
+
+/// A named spot in some file.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Bookmark {
+    pub name: String,
+    pub path: std::path::PathBuf,
+    pub pos: Pos,
+}
+
 /// Square tile edge in device pixels.
 pub const TILE: u32 = 1024;
 /// Scale (device px per point, times 1000) of the small whole-page placeholder rendered for
@@ -200,6 +219,15 @@ pub enum Event {
         doc: DocId,
         items: Vec<OutlineItem>,
     },
+    /// The saved state of the document just opened.
+    RestoreState(DocState),
+    /// Every bookmark, asked for with `ListBookmarks`.
+    Bookmarks(Vec<Bookmark>),
+    /// Files to offer in the open picker: recently opened first, then PDFs in the folder.
+    Files {
+        recent: Vec<std::path::PathBuf>,
+        folder: Vec<std::path::PathBuf>,
+    },
     /// Something the shell did for this window failed (`:open` of a missing file).
     Error(String),
     /// The current time. The shell sends one before each key press and when a `WakeAfter`
@@ -249,6 +277,16 @@ pub enum Effect {
     FindLinks {
         doc: DocId,
         pages: Vec<PageIndex>,
+    },
+    SaveBookmark(Bookmark),
+    DeleteBookmark {
+        name: String,
+    },
+    /// Answer with `Event::Bookmarks`.
+    ListBookmarks,
+    /// Answer with `Event::Files`: recent files, and the PDFs in `dir`.
+    ListFiles {
+        dir: Option<std::path::PathBuf>,
     },
     /// Read the document's outline and answer with `Event::Outline`.
     FindOutline {

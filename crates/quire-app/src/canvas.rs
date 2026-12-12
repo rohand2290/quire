@@ -389,7 +389,12 @@ impl CanvasView {
                     self.send(Event::Outline { doc, items });
                 }
                 Effect::OpenDocumentAt { path, .. } => crate::app::open_path_from(path, self),
-                Effect::RequestTiles(_) | Effect::Redraw => {}
+                Effect::RequestTiles(_)
+                | Effect::Redraw
+                | Effect::SaveBookmark(_)
+                | Effect::DeleteBookmark { .. }
+                | Effect::ListBookmarks
+                | Effect::ListFiles { .. } => {}
             }
         }
     }

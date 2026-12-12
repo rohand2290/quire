@@ -1,0 +1,9 @@
+[package]
+name = "quire-store"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[dependencies]
+quire-core = { path = "../quire-core" }
+rusqlite.workspace = true
