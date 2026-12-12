@@ -11,7 +11,12 @@ use quire_input::{Binding, KeyPress, Keymap, Mode};
 pub const DEFAULT_RC: &str = include_str!("../../../assets/default.quirerc");
 
 /// Built-in themes by name, sorted: rc files of `set` lines.
-pub static THEMES: &[(&str, &str)] = &[];
+pub static THEMES: &[(&str, &str)] = &[
+    ("gruvbox-dark", include_str!("../../../assets/themes/gruvbox-dark")),
+    ("nord", include_str!("../../../assets/themes/nord")),
+    ("paper", include_str!("../../../assets/themes/paper")),
+    ("solarized-light", include_str!("../../../assets/themes/solarized-light")),
+];
 
 /// A built-in theme's rc text.
 pub fn builtin_theme(name: &str) -> Option<&'static str> {
@@ -343,6 +348,15 @@ pub fn parse_file(path: &Path, home: Option<&Path>) -> Parsed {
     out
 }
 
+/// The built-in theme a `themes/<name>` path names, if any.
+fn builtin_for(path: &Path) -> Option<&'static str> {
+    let dir = path.parent()?.file_name()?;
+    if dir != "themes" {
+        return None;
+    }
+    builtin_theme(path.file_name()?.to_str()?)
+}
+
 fn canonical(p: &Path) -> PathBuf {
     p.canonicalize().unwrap_or_else(|_| p.to_path_buf())
 }
@@ -366,7 +380,11 @@ fn parse_into(text: &str, file: &Path, home: Option<&Path>, seen: &mut Vec<PathB
                         parse_into(&t, &path, home, seen, out);
                         seen.pop();
                     }
-                    Err(e) => out.errors.push(err(format!("include {p}: {e}"))),
+                    Err(e) => match builtin_for(&path) {
+                        // `include .../themes/nord` with no such file: the built-in theme.
+                        Some(t) if e.kind() == std::io::ErrorKind::NotFound => parse_into(t, &path, home, seen, out),
+                        _ => out.errors.push(err(format!("include {p}: {e}"))),
+                    },
                 }
             }
             Ok(Some(d)) => out.directives.push(d),

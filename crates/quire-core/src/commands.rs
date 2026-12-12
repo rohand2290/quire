@@ -19,9 +19,11 @@ pub static COMMANDS: &[(&str, CommandFn, &str)] = &[
     ("open", cmd_open, "open <path>"),
     ("page", cmd_page, "page <n>"),
     ("quit", cmd_quit, "quit"),
+    ("recolor", cmd_recolor, "toggle page recoloring"),
     ("scroll", cmd_scroll, "scroll <down|up|left|right|half-down|half-up|full-down|full-up|page-top|page-bottom>"),
     ("set", cmd_set, "set <option> <value>"),
     ("source", cmd_source, "read the rc file again"),
+    ("theme", cmd_theme, "theme <name>: apply a theme for this session"),
     ("toggle_statusbar", cmd_toggle_statusbar, "show or hide the statusbar"),
     ("unmap", cmd_unmap, "unmap [mode] <keys>"),
     ("zoom", cmd_zoom, "zoom <in|out|reset|PCT>"),
@@ -149,9 +151,42 @@ fn cmd_adjust(app: &mut App, args: &[String], _count: Option<u32>) -> Out {
 }
 
 fn cmd_toggle_statusbar(app: &mut App, _args: &[String], _count: Option<u32>) -> Out {
+    let shown = app.config.bool("statusbar-visible");
+    set_bool(app, "statusbar-visible", !shown)?;
+    Ok(vec![])
+}
+
+fn set_bool(app: &mut App, name: &str, v: bool) -> Result<(), String> {
     let mut c = app.config.clone();
-    let shown = c.bool("statusbar-visible");
-    c.apply(&Directive::Set { name: "statusbar-visible".into(), value: Value::Bool(!shown) })?;
+    c.apply(&Directive::Set { name: name.into(), value: Value::Bool(v) })?;
+    app.set_config(c);
+    Ok(())
+}
+
+fn cmd_recolor(app: &mut App, _args: &[String], _count: Option<u32>) -> Out {
+    let on = app.config.bool("recolor");
+    set_bool(app, "recolor", !on)?;
+    Ok(vec![])
+}
+
+/// A theme file in `~/.config/quire/themes/<name>`, else the built-in theme of that name.
+fn cmd_theme(app: &mut App, args: &[String], _count: Option<u32>) -> Out {
+    let Some(name) = arg(args) else { return Err("theme: missing name".into()) };
+    let user = app.home().map(|h| quire_config::rc_path(h, None).with_file_name("themes").join(name));
+    let parsed = match user.filter(|p| p.is_file()) {
+        Some(p) => quire_config::parse_file(&p, app.home()),
+        None => match quire_config::builtin_theme(name) {
+            Some(t) => quire_config::parse_text(t, std::path::Path::new(name), None),
+            None => return Err(format!("theme: no theme named {name:?}")),
+        },
+    };
+    if let Some(e) = parsed.errors.first() {
+        return Err(e.to_string());
+    }
+    let mut c = app.config.clone();
+    for d in &parsed.directives {
+        c.apply(d)?;
+    }
     app.set_config(c);
     Ok(vec![])
 }

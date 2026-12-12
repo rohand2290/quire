@@ -442,6 +442,9 @@ impl App {
             _ => right.push_str(&format!("[{n}/{total}]")),
         }
         right.push_str(&format!("  {}%", (v.zoom * 100.0).round()));
+        if self.config.bool("recolor") {
+            right.push_str("  [R]");
+        }
         (path, right)
     }
 

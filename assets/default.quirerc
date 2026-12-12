@@ -1,7 +1,7 @@
 # Built-in defaults for Quire. Every line here can be overridden or unmapped in
 # ~/.config/quire/quirerc. Options take their defaults from the option table; this
-# file only holds key bindings. Bindings for later features (search, recolor, marks,
-# hints, index) are added as those features land.
+# file only holds key bindings. Bindings for later features (search, marks, hints,
+# index) are added as those features land.
 
 # Scroll
 map j           scroll down
@@ -38,8 +38,9 @@ map =           zoom reset
 map a           adjust page
 map s           adjust width
 
-# Layout
+# Layout and color
 map <C-n>       toggle_statusbar
+map <C-r>       recolor
 map <F11>       fullscreen
 
 # Input and files

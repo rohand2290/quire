@@ -199,6 +199,14 @@ impl App {
                     })
                     .collect(),
             ),
+            Some(("theme", word)) if !word.contains(' ') => (
+                before.len() - word.len(),
+                quire_config::THEMES
+                    .iter()
+                    .filter(|t| t.0.starts_with(word))
+                    .map(|t| (t.0.to_string(), String::new()))
+                    .collect(),
+            ),
             _ => return,
         };
         if rows.is_empty() {
