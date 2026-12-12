@@ -72,7 +72,8 @@ fn watch(st: &mut State) {
         if matches!(ev.kind, notify::EventKind::Access(_)) {
             return;
         }
-        if ev.paths.iter().any(|p| files.iter().any(|f| same_file(p, f))) {
+        // A created parent directory counts too: the rc may be next.
+        if ev.paths.iter().any(|p| files.iter().any(|f| same_file(p, f) || f.starts_with(p))) {
             schedule_reload();
         }
     });
@@ -80,7 +81,9 @@ fn watch(st: &mut State) {
         Ok(w) => w,
         Err(e) => return log::warn!("cannot watch the rc: {e}"),
     };
-    let mut dirs: Vec<&Path> = st.files.iter().filter_map(|f| f.parent()).collect();
+    // A directory that does not exist yet (no ~/.config/quire) is watched through its nearest
+    // existing ancestor, so creating it and then the rc is noticed.
+    let mut dirs: Vec<&Path> = st.files.iter().filter_map(|f| f.ancestors().skip(1).find(|d| d.is_dir())).collect();
     dirs.sort();
     dirs.dedup();
     for d in dirs {

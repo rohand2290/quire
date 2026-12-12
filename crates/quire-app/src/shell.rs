@@ -17,10 +17,6 @@ use quire_render::{Done, Renderer, Scheduler, TileCache};
 use crate::canvas::CanvasView;
 
 pub const SURFACE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Bgra8UnormSrgb;
-/// `render-threads` default.
-const RENDER_THREADS: usize = 3;
-/// `cache-size` default: 512 MB of tile textures.
-const CACHE_BYTES: usize = 512 << 20;
 /// Stop uploading finished tiles after this long in one frame (at least one tile always goes),
 /// so a burst of fast renders cannot push a frame past its deadline.
 const UPLOAD_BUDGET: std::time::Duration = std::time::Duration::from_micros(2000);
@@ -70,12 +66,18 @@ fn wake_from_worker() {
 impl Shell {
     fn new() -> Self {
         let factory = Arc::new(|| Box::new(PdfRenderer::default()) as Box<dyn Renderer>);
-        let workers = std::env::var("QUIRE_RENDER_THREADS").ok().and_then(|v| v.parse().ok()).unwrap_or(RENDER_THREADS);
+        // `render-threads` and `cache-size` apply at launch; QUIRE_RENDER_THREADS overrides.
+        let (config, _) = crate::config::current();
+        let workers = std::env::var("QUIRE_RENDER_THREADS")
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(config.int("render-threads").max(1) as usize);
+        let cache_bytes = (config.int("cache-size").max(64) as usize) << 20;
         Self {
             instance: quire_gpu::new_instance(),
             gpu: None,
             scheduler: Scheduler::new(workers, factory, Arc::new(wake_from_worker)),
-            cache: TileCache::new(CACHE_BYTES),
+            cache: TileCache::new(cache_bytes),
             wanted: Vec::new(),
             canvases: Vec::new(),
             open_docs: Vec::new(),
