@@ -1,5 +1,28 @@
 # Changelog
 
+## M4 navigation (v0.0.0-m4)
+
+- Jump list (`Ctrl-o`, `Ctrl-i`): `G`, `:page`, marks, search, links, the outline and
+  bookmarks record where you were. Positions are a page and a fraction of it, so they
+  survive zoom, rotation and reloads.
+- Marks: `m<letter>` sets one, `'<letter>` goes there, `''` goes back to before the last jump.
+- `<n>G` and `:page` use printed page labels (roman front matter, journal offsets) when the
+  PDF has them and `use-page-labels` is on.
+- Search: `/` and `?` with smart case, run on a background thread with its own PDFKit
+  copy; every visible match is highlighted, the current one in the active color; `n`/`N`
+  wrap with a warning; the statusbar counts matches.
+- Link hints (`f`): labels from `hint-chars` on every link on screen; internal links are
+  jumps, web and mail links open in the browser (other URL schemes are refused).
+- Outline (`Tab`) in a fuzzy picker, indented by depth with page labels.
+- Auto-reload: each window watches its PDF's folder and re-reads it after
+  `reload-debounce` ms, retrying while a build is still writing; about 160 ms from the write
+  to the new document in a debug build.
+- `quire-store`: SQLite (bundled) at `~/Library/Application Support/Quire/quire.sqlite3`,
+  `QUIRE_DB` overrides. Each file's place, zoom, fit, two-page mode, rotation and marks are
+  saved on close and quit and restored on open; bookmarks (`:bmark`, `:blist`,
+  `:bdelete`); `o` picks a recent file or a PDF in the same folder, and `O` types a path.
+- Window titles follow `window-title-basename`.
+
 ## M3 daily driver (v0.0.0-m3)
 
 - Recolor shader: plain mode maps luminance from the ink color to the paper color with a

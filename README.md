@@ -6,7 +6,7 @@ sioyek-style tools for papers and problem sets. PDFKit does the PDF work, AppKit
 
 The design and build plan lives in `Rust PDF reader for macOS design and build plan.md`.
 
-## Status: M3 (daily driver)
+## Status: M4 (navigation)
 
 - Opens a PDF from the command line, Finder (Open With, double-click), `open -a`, the Dock,
   File > Open (Cmd-O) or `:open`. Closing a window releases its document and tiles.
@@ -26,7 +26,15 @@ The design and build plan lives in `Rust PDF reader for macOS design and build p
 - Fit text width (`zw`): PDFKit measures the text on the pages around the view, and the
   view crops the margins and lines up with the text's left edge.
 
-Not yet: search, link hints, outline, marks (M4).
+- Search (`/`, `?`, `n`, `N`) with every match highlighted and a match count; link hints
+  (`f`); the outline in a fuzzy picker (`Tab`); marks, a jump list (`Ctrl-o`, `Ctrl-i`) and
+  printed page numbers for `<n>G`.
+- A changed PDF reloads in place (a LaTeX or Typst build), keeping the place, zoom and marks.
+- Each file's place, zoom and marks come back when it is reopened; named bookmarks across
+  files (`:bmark`, `:blist`); `o` picks a recent file or a PDF in the same folder. Kept in
+  `~/Library/Application Support/Quire/quire.sqlite3`.
+
+Not yet: reference peek, reading ruler, split view, highlights, image-preserving recolor (M5).
 
 ## Keys
 
@@ -39,7 +47,12 @@ A count before a key repeats it, or for `G` picks the page.
 | `Ctrl-d` `Ctrl-u` | Half a screen down / up |
 | `Space` `Shift-Space`, `Ctrl-f` `Ctrl-b` | A screen down / up |
 | `J` `K`, `PageDown` `PageUp` | Next / previous page |
-| `gg` `G`, `Home` `End`, `<n>G` | First / last page, page n |
+| `gg` `G`, `Home` `End`, `<n>G` | First / last page, page n (its printed number when the PDF has page labels) |
+| `Ctrl-o` `Ctrl-i` | Back / forward through jumps (`G`, marks, search, links, outline, bookmarks) |
+| `m<letter>`, `'<letter>`, `''` | Set a mark, go to it, go back to before the last jump |
+| `/` `?`, `n` `N` | Search forward / backward (lower case ignores case), next / previous match |
+| `f` | Label the links on screen; type a label to follow it |
+| `Tab` | Outline |
 | `H` `L` | Top / bottom of the current page |
 | `+` `-` `=` | Zoom in / out (`zoom-step` %) / 100 % |
 | `a` `s` `zw` | Fit page / fit width / fit text width |
@@ -49,7 +62,8 @@ A count before a key repeats it, or for `G` picks the page.
 | `Ctrl-n` | Toggle the statusbar |
 | `F11`, `Ctrl-Cmd-F` | Full screen |
 | `:` | Command line |
-| `o` | `:open ` |
+| `o` | Pick a recent file or a PDF in this folder |
+| `O` | `:open ` |
 | `Esc` | Clear pending keys and messages |
 | `q` | Quit |
 | Trackpad scroll, mouse wheel, pinch | Scroll, zoom around the cursor |
@@ -65,22 +79,29 @@ Typed after `:`, and usable as the target of any `map` line.
 
 | Command | Does |
 | --- | --- |
-| `abort` | Clear pending keys and messages |
+| `abort` | Clear pending keys, messages and search highlights |
 | `adjust width\|page\|text\|none` | Fit mode |
-| `focus_inputbar [text]` | Open the inputbar with `text` typed |
+| `bmark <name>`, `blist`, `bdelete <name>` | Add, list (and go to), remove a bookmark |
+| `focus_inputbar [text]` | Open the inputbar with `text` typed (`:`, `/` or `?` first) |
+| `follow` | Link hints |
 | `fullscreen` | Toggle full screen |
 | `goto top\|bottom` | First / last page; with a count, that page |
+| `jumplist backward\|forward` | Walk the jump list |
 | `map [mode] <keys> <command> [args]`, `unmap [mode] <keys>` | Change bindings for this session |
+| `mark_add`, `mark_evaluate` | Set / go to the mark named by the next key |
 | `navigate next\|previous` | Next / previous page |
 | `open <path>` | Open a PDF in a new window (`~` expands) |
-| `page <n>` | Go to page n |
+| `open_recent` | The recent-files picker |
+| `page <n\|label>` | Go to a page by number or printed label (`:page iv`) |
 | `quit`, `q` | Quit |
 | `recolor` | Recolor on / off |
 | `rotate` | Rotate 90° clockwise; with a count, that many times |
+| `search forward\|backward` | Next / previous match |
 | `scroll down\|up\|left\|right\|half-down\|half-up\|full-down\|full-up\|page-top\|page-bottom` | Scroll |
 | `set <option> <value>` | Change an option for this session |
 | `source` | Read the rc again |
 | `theme <name>` | Apply a theme: built-in, or a file in `~/.config/quire/themes/` |
+| `toggle_index` | Outline |
 | `toggle_page_mode` | Two-page mode on / off |
 | `toggle_statusbar` | Show or hide the statusbar |
 | `zoom in\|out\|reset\|<percent>` | Zoom |
@@ -104,6 +125,7 @@ Set with `set <option> <value>` in the rc or at `:`. Colors are `#rrggbb`, `#rrg
 | Option | Type | Default | Meaning |
 | --- | --- | --- | --- |
 | `font` | string | `Menlo 12` | UI font family and size |
+| `hint-chars` | string | `asdfghjkl` | Letters for link hint labels |
 | `page-padding` | int 0..200 | `1` | Gap between pages in px |
 | `scroll-step` | int 1..10000 | `40` | Points per j/k |
 | `zoom-step` | int 1..100 | `10` | Percent per zoom in/out |
@@ -120,11 +142,11 @@ Set with `set <option> <value>` in the rc or at `:`. Colors are `#rrggbb`, `#rrg
 | `recolor-gamma` | number 0.1..10.0 | `1.0` | Lightness curve |
 | `render-threads` | int 1..32 | `3` | Render worker count (at launch) |
 | `cache-size` | int 64..65536 | `512` | Tile cache in MB (at launch) |
-| `reload-debounce` | int 0..10000 | `150` | ms of quiet before auto-reload (M4) |
+| `reload-debounce` | int 0..10000 | `150` | ms of quiet before auto-reload |
 | `use-page-labels` | bool | `true` | Use the PDF's page labels |
-| `window-title-basename` | bool | `false` | Window title shows the file name only (M4) |
+| `window-title-basename` | bool | `false` | Window title shows the file name only, not the path |
 | `default-bg` | color | `#1d2021` | Canvas color |
-| `default-fg` | color | `#ebdbb2` | Canvas text color (M4) |
+| `default-fg` | color | `#ebdbb2` | Canvas text color (not used yet) |
 | `statusbar-bg` | color | `#282828` | Statusbar background |
 | `statusbar-fg` | color | `#ebdbb2` | Statusbar text |
 | `inputbar-bg` | color | `#1d2021` | Inputbar background |
@@ -133,17 +155,17 @@ Set with `set <option> <value>` in the rc or at `:`. Colors are `#rrggbb`, `#rrg
 | `completion-fg` | color | `#ebdbb2` | Completion text |
 | `completion-highlight-bg` | color | `#458588` | Selected completion background |
 | `completion-highlight-fg` | color | `#ebdbb2` | Selected completion text |
-| `completion-group-bg` | color | `#1d2021` | Completion group header background (M4) |
-| `completion-group-fg` | color | `#a89984` | Completion group header text (M4) |
+| `completion-group-bg` | color | `#1d2021` | Completion group header background (not used yet) |
+| `completion-group-fg` | color | `#a89984` | Completion group header text (not used yet) |
 | `notification-bg` | color | `#282828` | Message background |
 | `notification-fg` | color | `#ebdbb2` | Message text |
 | `notification-error-bg` | color | `#cc241d` | Error background |
 | `notification-error-fg` | color | `#ebdbb2` | Error text |
-| `notification-warning-bg` | color | `#d79921` | Warning background (M4) |
-| `notification-warning-fg` | color | `#1d2021` | Warning text (M4) |
-| `highlight-color` | color | `rgba(250,189,47,0.5)` | Search match (M4) |
-| `highlight-active-color` | color | `rgba(254,128,25,0.5)` | Current search match (M4) |
-| `highlight-fg` | color | `#1d2021` | Hint label text (M4) |
+| `notification-warning-bg` | color | `#d79921` | Warning background |
+| `notification-warning-fg` | color | `#1d2021` | Warning text |
+| `highlight-color` | color | `rgba(250,189,47,0.5)` | Search match, hint label background |
+| `highlight-active-color` | color | `rgba(254,128,25,0.5)` | Current search match |
+| `highlight-fg` | color | `#1d2021` | Hint label text |
 | `selection-color` | color | `rgba(69,133,136,0.4)` | Text selection (M4) |
 | `index-bg` | color | `#1d2021` | Outline background (M4) |
 | `index-fg` | color | `#ebdbb2` | Outline text (M4) |
