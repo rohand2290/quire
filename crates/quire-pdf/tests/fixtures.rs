@@ -130,3 +130,31 @@ fn outline_lists_top_level_headings_with_pages() {
     assert_eq!(outline[1].children.iter().map(|c| c.title.as_str()).collect::<Vec<_>>(), ["2.1 Details"]);
     assert!(outline[0].y >= 0.0 && outline[0].y < 792.0);
 }
+
+#[test]
+fn text_bounds_cover_the_text_inside_the_margins() {
+    let doc = open("text-paper.pdf");
+    let b = doc.text_bounds(0).expect("page 1 has text");
+    // 0.8 in margins (57.6 pt) on a 612 x 792 page.
+    assert!(b.x >= 50.0 && b.x <= 70.0, "{b:?}");
+    assert!(b.x + b.w <= 562.0 && b.x + b.w >= 540.0, "{b:?}");
+    assert!(b.y >= 40.0 && b.h > 500.0, "{b:?}");
+}
+
+#[test]
+fn text_bounds_are_in_displayed_coordinates_on_rotated_pages() {
+    let doc = open("rotated.pdf");
+    for i in 0..4 {
+        let info = doc.page_info(i).unwrap();
+        let b = doc.text_bounds(i).expect("label text");
+        assert!(b.x >= 0.0 && b.y >= 0.0, "page {i}: {b:?}");
+        assert!(b.x + b.w <= info.width + 0.5 && b.y + b.h <= info.height + 0.5, "page {i}: {b:?} in {info:?}");
+        // The label sits near the displayed top-left, under the black square.
+        assert!(b.x < info.width / 2.0 && b.y < info.height / 2.0, "page {i}: {b:?}");
+    }
+}
+
+#[test]
+fn image_only_pages_have_no_text_bounds() {
+    assert_eq!(open("scanned-pset.pdf").text_bounds(0), None);
+}

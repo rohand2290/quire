@@ -363,7 +363,7 @@ impl CanvasView {
                 }
                 Effect::OpenDocument(path) => crate::app::open_path_from(path, self),
                 Effect::SourceConfig => crate::config::reload(),
-                Effect::RequestTiles(_) | Effect::Redraw => {}
+                Effect::RequestTiles(_) | Effect::Redraw | Effect::FindTextBounds { .. } => {}
             }
         }
     }

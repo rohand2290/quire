@@ -63,6 +63,8 @@ pub enum Fit {
     None,
     Width,
     Page,
+    /// The width of the text, margins cropped (`zw`).
+    TextWidth,
 }
 
 /// How pages are arranged in rows.
@@ -137,6 +139,12 @@ pub enum Event {
     },
     DocOpened(Document),
     Key(KeyPress),
+    /// Text bounds the core asked for with `FindTextBounds`: per page, the union of its text
+    /// in displayed points, or None for a page without text.
+    TextBounds {
+        doc: DocId,
+        bounds: Vec<(PageIndex, Option<RectF>)>,
+    },
     /// Something the shell did for this window failed (`:open` of a missing file).
     Error(String),
     /// The current time. The shell sends one before each key press and when a `WakeAfter`
@@ -167,6 +175,11 @@ pub enum Effect {
     /// Send `Event::Tick` after this long (a key timeout or a notification ending).
     WakeAfter(std::time::Duration),
     OpenDocument(std::path::PathBuf),
+    /// Measure these pages' text and answer with `Event::TextBounds`.
+    FindTextBounds {
+        doc: DocId,
+        pages: Vec<PageIndex>,
+    },
     /// Read the rc file again (`:source`).
     SourceConfig,
     ToggleFullscreen,

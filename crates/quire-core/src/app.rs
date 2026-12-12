@@ -240,6 +240,7 @@ impl App {
             }
             Event::Key(k) => self.key(k, &mut fx),
             Event::Error(e) => self.notify_error(e, &mut fx),
+            Event::TextBounds { .. } => {}
             Event::Tick(t) => {
                 if !self.tick(t, &mut fx) {
                     return fx;
@@ -515,6 +516,7 @@ impl App {
             Fit::None => return,
             Fit::Width => fit_w,
             Fit::Page => fit_w.min(fit_h),
+            Fit::TextWidth => fit_w,
         };
         self.views[i].zoom = (zoom as f32).clamp(MIN_ZOOM, MAX_ZOOM);
     }

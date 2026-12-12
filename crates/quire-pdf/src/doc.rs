@@ -95,6 +95,12 @@ impl PdfDoc {
         map_to_display(crop, rot, [r.origin.x, r.origin.y, r.size.width, r.size.height])
     }
 
+    /// The union of the page's text, in displayed coordinates; None for a page with no text.
+    pub fn text_bounds(&self, i: PageIndex) -> Option<RectF> {
+        let _ = i;
+        None
+    }
+
     /// Render one tile of the displayed page as tightly packed RGBA, row 0 at the top.
     pub fn render_tile(&self, i: PageIndex, scale: f64, t: &TileRect) -> Result<Vec<u8>, PdfError> {
         let page = self.page(i)?;

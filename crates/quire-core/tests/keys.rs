@@ -643,3 +643,92 @@ fn rotating_keeps_the_current_page() {
     keys(&mut app, "4Gr");
     assert!(right(&app).starts_with("[4/10]"), "{}", right(&app));
 }
+
+// --- Fit text width ---
+
+use quire_core::RectF;
+
+/// Text from x = 72 to 540 pt on every page.
+fn text_bounds(pages: std::ops::Range<u32>) -> Event {
+    Event::TextBounds {
+        doc: 0,
+        bounds: pages.map(|p| (p, Some(RectF { x: 72.0, y: 72.0, w: 468.0, h: 648.0 }))).collect(),
+    }
+}
+
+fn x(app: &App) -> f64 {
+    app.focused_view().unwrap().scroll.0
+}
+
+#[test]
+fn zw_asks_for_the_text_bounds_of_pages_around_the_view() {
+    let mut app = app();
+    keys(&mut app, "3G");
+    let fx = keys(&mut app, "zw");
+    assert!(fx.contains(&Effect::FindTextBounds { doc: 0, pages: vec![0, 1, 2, 3, 4] }), "{fx:?}");
+    assert_eq!(app.focused_view().unwrap().fit, Fit::TextWidth);
+}
+
+#[test]
+fn text_bounds_fit_the_text_with_a_small_margin() {
+    let mut app = app();
+    keys(&mut app, "zw");
+    app.handle(text_bounds(0..3));
+    let z = (612.0 - 2.0 * 10.0) / 468.0;
+    assert!((zoom(&app) as f64 - z).abs() < 1e-4, "{}", zoom(&app));
+    assert!((x(&app) - (72.0 * z - 10.0)).abs() < 0.5, "{}", x(&app));
+}
+
+#[test]
+fn text_width_keeps_its_left_edge_while_scrolling_down() {
+    let mut app = app();
+    keys(&mut app, "zw");
+    app.handle(text_bounds(0..3));
+    let left = x(&app);
+    keys(&mut app, "5jJ");
+    assert_eq!(x(&app), left);
+}
+
+#[test]
+fn text_width_follows_window_resizes() {
+    let mut app = app();
+    keys(&mut app, "zw");
+    app.handle(text_bounds(0..3));
+    app.handle(Event::Resize { width: 900.0, height: 800.0, scale: 2.0 });
+    let z = (900.0 - 20.0) / 468.0;
+    assert!((zoom(&app) as f64 - z).abs() < 1e-4, "{}", zoom(&app));
+    assert!((x(&app) - (72.0 * z - 10.0)).abs() < 0.5);
+}
+
+#[test]
+fn zw_again_reuses_the_measured_bounds() {
+    let mut app = app();
+    keys(&mut app, "zw");
+    app.handle(text_bounds(0..3));
+    keys(&mut app, "s");
+    let fx = keys(&mut app, "zw");
+    assert!(!fx.iter().any(|e| matches!(e, Effect::FindTextBounds { .. })), "{fx:?}");
+    assert_eq!(app.focused_view().unwrap().fit, Fit::TextWidth);
+    assert!(zoom(&app) > 1.2);
+}
+
+#[test]
+fn pages_without_text_fall_back_to_fit_width_with_a_message() {
+    let mut app = app();
+    keys(&mut app, "zw");
+    app.handle(Event::TextBounds { doc: 0, bounds: vec![(0, None), (1, None), (2, None)] });
+    assert_eq!(app.focused_view().unwrap().fit, Fit::Width);
+    assert_eq!(zoom(&app), 1.0);
+    assert!(app.notification().unwrap().0.contains("no text"));
+}
+
+#[test]
+fn adjust_open_text_fits_text_width_once_bounds_arrive() {
+    let mut app = App::with_config(config("set adjust-open text"));
+    app.handle(Event::Resize { width: 612.0, height: 800.0, scale: 2.0 });
+    let fx = app.handle(Event::DocOpened(doc(10)));
+    assert!(fx.iter().any(|e| matches!(e, Effect::FindTextBounds { .. })), "{fx:?}");
+    app.handle(text_bounds(0..3));
+    assert_eq!(app.focused_view().unwrap().fit, Fit::TextWidth);
+    assert!(zoom(&app) > 1.2);
+}
