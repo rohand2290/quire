@@ -92,6 +92,13 @@ pub struct App {
     now: Option<Instant>,
     /// Measured text bounds per (document, page); None for a page without text.
     text_bounds: std::collections::HashMap<(DocId, crate::PageIndex), Option<RectF>>,
+    /// Positions before each jump, oldest first, and where Ctrl-o / Ctrl-i stand in them.
+    pub(crate) jumps: Vec<crate::Pos>,
+    pub(crate) jump_cursor: usize,
+    /// Marks per document, by letter.
+    pub(crate) marks: std::collections::HashMap<DocId, std::collections::BTreeMap<char, crate::Pos>>,
+    /// A command waiting for one more key (the letter after `m` or `'`).
+    pub(crate) awaiting: Option<crate::nav::Await>,
 }
 
 /// A spot on a page, as fractions of the page's width and height, used to keep the reader's
@@ -132,6 +139,10 @@ impl App {
             notification: None,
             now: None,
             text_bounds: Default::default(),
+            jumps: Vec::new(),
+            jump_cursor: 0,
+            marks: Default::default(),
+            awaiting: None,
         }
     }
 
@@ -168,7 +179,8 @@ impl App {
 
     /// Marks set in the focused document, by letter.
     pub fn marks(&self) -> Vec<(char, crate::Pos)> {
-        Vec::new()
+        let Some(v) = self.focused_view() else { return vec![] };
+        self.marks.get(&v.doc).map(|m| m.iter().map(|(c, p)| (*c, *p)).collect()).unwrap_or_default()
     }
 
     pub fn focused_view(&self) -> Option<&View> {
@@ -298,6 +310,12 @@ impl App {
         self.notification = None;
         if self.mode == Mode::Command {
             if let Err(e) = self.input_key(k, fx) {
+                self.notify_error(e, fx);
+            }
+            return;
+        }
+        if let Some(a) = self.awaiting.take() {
+            if let Err(e) = self.finish_await(a, k) {
                 self.notify_error(e, fx);
             }
             return;
@@ -461,7 +479,8 @@ impl App {
 
     /// Left: the path with `~` for home. Right: pending keys, `[label (n/total)]`, zoom.
     pub fn statusbar_text(&self) -> (String, String) {
-        let mut right = self.matcher.pending_text();
+        let mut right = self.awaiting.map(|a| a.text().to_string()).unwrap_or_default();
+        right.push_str(&self.matcher.pending_text());
         let Some(i) = self.focused_index() else { return (String::new(), right) };
         let v = &self.views[i];
         let Some(doc) = self.doc(v.doc) else { return (String::new(), right) };

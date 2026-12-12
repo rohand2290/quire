@@ -7,6 +7,7 @@ pub mod app;
 pub mod commands;
 mod input;
 pub mod layout;
+mod nav;
 pub mod tiles;
 
 pub use app::{App, Settings};

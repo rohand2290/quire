@@ -14,7 +14,10 @@ pub static COMMANDS: &[(&str, CommandFn, &str)] = &[
     ("focus_inputbar", cmd_focus_inputbar, "focus_inputbar [text]"),
     ("fullscreen", cmd_fullscreen, "toggle full screen"),
     ("goto", cmd_goto, "goto <top|bottom>, or page N with a count"),
+    ("jumplist", cmd_jumplist, "jumplist backward|forward"),
     ("map", cmd_map, "map [mode] <keys> <command> [args]"),
+    ("mark_add", cmd_mark_add, "set the mark named by the next key"),
+    ("mark_evaluate", cmd_mark_evaluate, "go to the mark named by the next key"),
     ("navigate", cmd_navigate, "navigate <next|previous> page"),
     ("open", cmd_open, "open <path>"),
     ("page", cmd_page, "page <n>"),
@@ -101,8 +104,12 @@ fn cmd_goto(app: &mut App, args: &[String], count: Option<u32>) -> Out {
         return Err(format!("goto: bad argument {a:?}"));
     }
     let Some(i) = app.focused_index() else { return Ok(vec![]) };
+    app.push_jump(i);
     match (count, a) {
-        (Some(n), _) => to_page(app, i, (n as usize).saturating_sub(1)),
+        (Some(n), _) => {
+            let page = app.page_for_label(i, &n.to_string()).unwrap_or(0);
+            to_page(app, i, page)
+        }
         (None, Some("top")) => {
             app.views[i].scroll.1 = 0.0;
             app.clamp(i);
@@ -115,12 +122,36 @@ fn cmd_goto(app: &mut App, args: &[String], count: Option<u32>) -> Out {
     Ok(vec![])
 }
 
-fn cmd_page(app: &mut App, args: &[String], _count: Option<u32>) -> Out {
-    let n = arg(args).and_then(|s| s.parse::<usize>().ok()).filter(|n| *n >= 1);
-    let Some(n) = n else { return Err(format!("page: expected a page number, got {:?}", arg(args))) };
-    if let Some(i) = app.focused_index() {
-        to_page(app, i, n - 1);
+fn cmd_jumplist(app: &mut App, args: &[String], count: Option<u32>) -> Out {
+    let back = match arg(args) {
+        Some("backward") => true,
+        Some("forward") => false,
+        other => return Err(format!("jumplist: bad argument {other:?}")),
+    };
+    let Some(i) = app.focused_index() else { return Ok(vec![]) };
+    for _ in 0..count.unwrap_or(1).min(1000) {
+        app.walk_jumps(i, back);
     }
+    Ok(vec![])
+}
+
+fn cmd_mark_add(app: &mut App, _args: &[String], _count: Option<u32>) -> Out {
+    app.awaiting = Some(crate::nav::Await::MarkAdd);
+    Ok(vec![])
+}
+
+fn cmd_mark_evaluate(app: &mut App, _args: &[String], _count: Option<u32>) -> Out {
+    app.awaiting = Some(crate::nav::Await::MarkEvaluate);
+    Ok(vec![])
+}
+
+fn cmd_page(app: &mut App, args: &[String], _count: Option<u32>) -> Out {
+    let Some(i) = app.focused_index() else { return Ok(vec![]) };
+    let Some(page) = arg(args).and_then(|s| app.page_for_label(i, s)) else {
+        return Err(format!("page: no page {:?}", arg(args).unwrap_or("")));
+    };
+    app.push_jump(i);
+    to_page(app, i, page);
     Ok(vec![])
 }
 

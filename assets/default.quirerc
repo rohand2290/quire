@@ -28,6 +28,10 @@ map <PageDown>  navigate next
 map <PageUp>    navigate previous
 map gg          goto top
 map G           goto bottom
+map <C-o>       jumplist backward
+map <C-i>       jumplist forward
+map m           mark_add
+map '           mark_evaluate
 map <Home>      goto top
 map <End>       goto bottom
 
