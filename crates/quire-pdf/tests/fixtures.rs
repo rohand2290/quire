@@ -170,7 +170,8 @@ fn find_returns_matches_in_document_order_in_displayed_coordinates() {
     assert!(r.y < 150.0 && r.x > 100.0 && r.w > 40.0 && r.h > 5.0, "{r:?}");
     let all = doc.find("lorem");
     assert!(all.len() > 3, "{}", all.len());
-    assert!(all.windows(2).all(|w| (w[0].0, w[0].1.y) <= (w[1].0, w[1].1.y) || w[0].0 < w[1].0));
+    // Reading order: pages ascend (within a two-column page, y does not).
+    assert!(all.windows(2).all(|w| w[0].0 <= w[1].0));
 }
 
 #[test]

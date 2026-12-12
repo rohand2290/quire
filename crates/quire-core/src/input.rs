@@ -89,8 +89,13 @@ impl App {
                 return Ok(());
             }
             Key::Enter => {
+                let prompt = self.input.text.chars().next();
                 let line: String = self.input.text.chars().skip(1).collect();
                 self.close_input();
+                if let Some(p @ ('/' | '?')) = prompt {
+                    fx.extend(self.start_search(&line, p == '?'));
+                    return Ok(());
+                }
                 return self.run_line(&line, fx);
             }
             Key::Tab => {

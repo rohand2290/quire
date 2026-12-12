@@ -378,9 +378,39 @@ impl CanvasView {
                     let bounds = self.text_bounds(&pages);
                     self.send(Event::TextBounds { doc, bounds });
                 }
-                Effect::RequestTiles(_) | Effect::Redraw | Effect::Search { .. } => {}
+                Effect::Search { doc, query } => self.search(doc, query),
+                Effect::RequestTiles(_) | Effect::Redraw => {}
             }
         }
+    }
+
+    /// Search on a background thread with its own PDFKit document (a long document takes a
+    /// while); the matches come back to this window on the main thread.
+    fn search(&self, doc: quire_core::DocId, query: String) {
+        let (canvas, path) = {
+            let st = self.ivars().state.borrow();
+            (st.id, st.path.clone())
+        };
+        std::thread::spawn(move || {
+            let started = Instant::now();
+            let hits = match quire_pdf::PdfDoc::open(&path) {
+                Ok(d) => d.find(&query),
+                Err(e) => {
+                    log::error!("search: {e}");
+                    vec![]
+                }
+            };
+            log::debug!(
+                "search {query:?}: {} matches in {:.0} ms",
+                hits.len(),
+                started.elapsed().as_secs_f64() * 1000.0
+            );
+            dispatch2::DispatchQueue::main().exec_async(move || {
+                if let Some(view) = shell::with(|s| s.canvas(canvas)) {
+                    view.send(Event::SearchResults { doc, query, hits });
+                }
+            });
+        });
     }
 
     /// Measure the text on `pages` with PDFKit. A file that no longer opens has no text.

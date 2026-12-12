@@ -50,6 +50,7 @@ fn slash_asks_the_shell_to_search_and_returns_to_normal_mode() {
     let mut app = app();
     keys(&mut app, "/");
     assert_eq!(app.input_text(), Some("/"));
+    keys(&mut app, "<Esc>");
     searched(&mut app, "/");
     assert_eq!(app.input_text(), None);
 }
@@ -125,7 +126,7 @@ fn no_matches_is_an_error_and_the_view_stays() {
     keys(&mut app, "3G/zzz<CR>");
     app.handle(Event::SearchResults { doc: 0, query: "zzz".into(), hits: vec![] });
     assert!(app.notification().is_some_and(|(t, e)| e && t.contains("zzz")), "{:?}", app.notification());
-    assert_eq!(shown_page(&app), 3);
+    assert_eq!(y(&app), top(2));
 }
 
 #[test]

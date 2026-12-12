@@ -116,8 +116,26 @@ impl PdfDoc {
     /// Every match of `query` in document order, as (page, displayed rect). Smart case: a
     /// query with no capitals ignores case.
     pub fn find(&self, query: &str) -> Vec<(PageIndex, RectF)> {
-        let _ = query;
-        vec![]
+        if query.is_empty() {
+            return vec![];
+        }
+        let options = if query.chars().any(char::is_uppercase) {
+            objc2_foundation::NSStringCompareOptions::empty()
+        } else {
+            objc2_foundation::NSStringCompareOptions::CaseInsensitiveSearch
+        };
+        // SAFETY: a plain synchronous search on a live document.
+        let found = unsafe { self.doc.findString_withOptions(&NSString::from_str(query), options) };
+        let mut out = Vec::with_capacity(found.count());
+        for sel in found.iter() {
+            // SAFETY: plain getters on a selection PDFKit just returned.
+            for page in unsafe { sel.pages() }.iter() {
+                let i = unsafe { self.doc.indexForPage(&page) } as PageIndex;
+                let r = unsafe { sel.boundsForPage(&page) };
+                out.push((i, Self::to_display(&page, r)));
+            }
+        }
+        out
     }
 
     /// Render one tile of the displayed page as tightly packed RGBA, row 0 at the top.

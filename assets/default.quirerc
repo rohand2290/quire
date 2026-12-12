@@ -52,6 +52,10 @@ map <F11>       fullscreen
 
 # Input and files
 map :           focus_inputbar ":"
+map /           focus_inputbar "/"
+map ?           focus_inputbar "?"
+map n           search forward
+map N           search backward
 map o           focus_inputbar ":open "
 map <Esc>       abort
 map q           quit

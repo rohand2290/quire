@@ -99,6 +99,8 @@ pub struct App {
     pub(crate) marks: std::collections::HashMap<DocId, std::collections::BTreeMap<char, crate::Pos>>,
     /// A command waiting for one more key (the letter after `m` or `'`).
     pub(crate) awaiting: Option<crate::nav::Await>,
+    /// The last search and its matches.
+    pub(crate) search: Option<crate::search::Search>,
 }
 
 /// A spot on a page, as fractions of the page's width and height, used to keep the reader's
@@ -143,6 +145,7 @@ impl App {
             jump_cursor: 0,
             marks: Default::default(),
             awaiting: None,
+            search: None,
         }
     }
 
@@ -271,7 +274,7 @@ impl App {
             Event::Key(k) => self.key(k, &mut fx),
             Event::Error(e) => self.notify_error(e, &mut fx),
             Event::DocReloaded { old, doc } => self.reload(old, doc, &mut fx),
-            Event::SearchResults { .. } => {}
+            Event::SearchResults { doc, query, hits } => self.search_results(doc, &query, hits, &mut fx),
             Event::TextBounds { doc, bounds } => {
                 for (p, b) in bounds {
                     self.text_bounds.insert((doc, p), b);
@@ -440,6 +443,13 @@ impl App {
     }
 
     fn ui(&self) -> Vec<quire_ui::Item> {
+        let mut out = self.search_items();
+        out.extend(self.bars());
+        out
+    }
+
+    /// The statusbar, inputbar, completion or a notification.
+    fn bars(&self) -> Vec<quire_ui::Item> {
         let c = |n: &str| self.config.color(n);
         let (w, h) = self.window;
         let lh = self.line_height();
@@ -483,6 +493,12 @@ impl App {
     pub fn statusbar_text(&self) -> (String, String) {
         let mut right = self.awaiting.map(|a| a.text().to_string()).unwrap_or_default();
         right.push_str(&self.matcher.pending_text());
+        if let Some(c) = self.search_count() {
+            if !right.is_empty() {
+                right.push_str("  ");
+            }
+            right.push_str(&c);
+        }
         let Some(i) = self.focused_index() else { return (String::new(), right) };
         let v = &self.views[i];
         let Some(doc) = self.doc(v.doc) else { return (String::new(), right) };

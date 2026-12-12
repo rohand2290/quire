@@ -25,6 +25,7 @@ pub static COMMANDS: &[(&str, CommandFn, &str)] = &[
     ("recolor", cmd_recolor, "toggle page recoloring"),
     ("rotate", cmd_rotate, "rotate pages 90 degrees clockwise"),
     ("scroll", cmd_scroll, "scroll <down|up|left|right|half-down|half-up|full-down|full-up|page-top|page-bottom>"),
+    ("search", cmd_search, "search forward|backward: next or previous match"),
     ("set", cmd_set, "set <option> <value>"),
     ("source", cmd_source, "read the rc file again"),
     ("theme", cmd_theme, "theme <name>: apply a theme for this session"),
@@ -254,13 +255,24 @@ fn cmd_theme(app: &mut App, args: &[String], _count: Option<u32>) -> Out {
 
 fn cmd_focus_inputbar(app: &mut App, args: &[String], _count: Option<u32>) -> Out {
     let text = arg(args).unwrap_or(":");
-    let text = if text.starts_with(':') { text.to_string() } else { format!(":{text}") };
+    let text = if text.starts_with([':', '/', '?']) { text.to_string() } else { format!(":{text}") };
     app.mode = Mode::Command;
     app.input.set(&text);
     Ok(vec![])
 }
 
+fn cmd_search(app: &mut App, args: &[String], count: Option<u32>) -> Out {
+    let forward = match arg(args) {
+        Some("forward") => true,
+        Some("backward") => false,
+        other => return Err(format!("search: bad argument {other:?}")),
+    };
+    app.step_search(forward, count.unwrap_or(1))?;
+    Ok(vec![])
+}
+
 fn cmd_abort(app: &mut App, _args: &[String], _count: Option<u32>) -> Out {
+    app.search = None;
     app.mode = Mode::Normal;
     app.input = Default::default();
     Ok(vec![])

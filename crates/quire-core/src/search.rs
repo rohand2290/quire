@@ -1,0 +1,134 @@
+//! Search: the query goes to the shell, matches come back as page rects, and the core moves
+//! between them and draws them.
+
+use crate::{App, DocId, Effect, PageIndex, RectF};
+
+#[derive(Clone, Debug)]
+pub struct Search {
+    pub doc: DocId,
+    pub query: String,
+    /// `?`: the first match is the one before the view, and `n` goes backward.
+    pub backward: bool,
+    pub hits: Vec<(PageIndex, RectF)>,
+    pub current: Option<usize>,
+}
+
+impl App {
+    /// `/query` or `?query` from the inputbar.
+    pub(crate) fn start_search(&mut self, query: &str, backward: bool) -> Vec<Effect> {
+        let Some(i) = self.focused_index() else { return vec![] };
+        if query.is_empty() {
+            return vec![];
+        }
+        let doc = self.views[i].doc;
+        self.search = Some(Search { doc, query: query.into(), backward, hits: vec![], current: None });
+        vec![Effect::Search { doc, query: query.into() }]
+    }
+
+    pub(crate) fn search_results(
+        &mut self,
+        doc: DocId,
+        query: &str,
+        hits: Vec<(PageIndex, RectF)>,
+        fx: &mut Vec<Effect>,
+    ) {
+        let Some(i) = self.focused_index() else { return };
+        let Some(s) = self.search.as_mut().filter(|s| s.doc == doc && s.query == query) else { return };
+        if hits.is_empty() {
+            self.search = None;
+            self.notify_error(format!("pattern not found: {query}"), fx);
+            return;
+        }
+        s.hits = hits;
+        let backward = s.backward;
+        let top = self.views[i].scroll.1 - 0.5;
+        let ys: Vec<f64> =
+            (0..self.search.as_ref().map_or(0, |s| s.hits.len())).map(|h| self.hit_doc(i, h)[1]).collect();
+        let first = if backward {
+            ys.iter().rposition(|&y| y < top).unwrap_or(ys.len() - 1)
+        } else {
+            ys.iter().position(|&y| y >= top).unwrap_or(0)
+        };
+        self.go_hit(i, first);
+    }
+
+    /// `n` (`forward`) and `N`: the next match in the search's direction, or against it.
+    pub(crate) fn step_search(&mut self, forward: bool, count: u32) -> Result<(), String> {
+        let Some(i) = self.focused_index() else { return Ok(()) };
+        let Some(s) = self.search.as_ref().filter(|s| !s.hits.is_empty()) else {
+            return Err("no search: type /pattern first".into());
+        };
+        let n = s.hits.len() as i64;
+        let step = if forward != s.backward { 1 } else { -1 } * count.max(1) as i64;
+        let next = (s.current.unwrap_or(0) as i64 + step).rem_euclid(n) as usize;
+        self.go_hit(i, next);
+        Ok(())
+    }
+
+    /// Match `h`'s rect in document space (logical px), `[x, y, w, h]`.
+    fn hit_doc(&self, i: usize, h: usize) -> [f64; 4] {
+        let Some(s) = &self.search else { return [0.0; 4] };
+        let (page, r) = s.hits[h];
+        let v = &self.views[i];
+        let l = self.layout(i);
+        let (Some(p), Some(info)) =
+            (l.pages.get(page as usize), self.doc(v.doc).and_then(|d| d.pages.get(page as usize)))
+        else {
+            return [0.0; 4];
+        };
+        let r = crate::tiles::rotate_rect(r, (info.width, info.height), v.rotation);
+        let z = v.zoom as f64;
+        [p[0] + r.x as f64 * z, p[1] + r.y as f64 * z, r.w as f64 * z, r.h as f64 * z]
+    }
+
+    /// Make match `h` current and bring it into view (a jump), near the top but keeping its
+    /// page the current one when it can.
+    fn go_hit(&mut self, i: usize, h: usize) {
+        self.push_jump(i);
+        if let Some(s) = &mut self.search {
+            s.current = Some(h);
+        }
+        let [x, y, w, hh] = self.hit_doc(i, h);
+        let (vw, vh) = (self.views[i].viewport.0 as f64, self.views[i].viewport.1 as f64);
+        let (sx, sy) = self.views[i].scroll;
+        if y < sy || y + hh > sy + vh {
+            let page = self.search.as_ref().map_or(0, |s| s.hits[h].0 as usize);
+            let page_top = self.layout(i).pages.get(page).map_or(0.0, |p| p[1]);
+            self.views[i].scroll.1 = (y - vh / 8.0).max(page_top.min(y));
+        }
+        if x < sx || x + w > sx + vw {
+            self.views[i].scroll.0 = x - vw / 3.0;
+        }
+        self.clamp(i);
+    }
+
+    /// Highlight rects for the matches on screen, in window px; the current one in the
+    /// active color.
+    pub(crate) fn search_items(&self) -> Vec<quire_ui::Item> {
+        let (Some(i), Some(s)) = (self.focused_index(), &self.search) else { return vec![] };
+        if s.doc != self.views[i].doc {
+            return vec![];
+        }
+        let (sx, sy) = self.views[i].scroll;
+        let (vw, vh) = (self.views[i].viewport.0 as f64, self.views[i].viewport.1 as f64);
+        let normal = self.config.color("highlight-color");
+        let active = self.config.color("highlight-active-color");
+        (0..s.hits.len())
+            .filter_map(|h| {
+                let [x, y, w, hh] = self.hit_doc(i, h);
+                let (x, y) = (x - sx, y - sy);
+                if x + w < 0.0 || y + hh < 0.0 || x > vw || y > vh {
+                    return None;
+                }
+                let color = if s.current == Some(h) { active } else { normal };
+                Some(quire_ui::Item::Rect { rect: [x as f32, y as f32, w as f32, hh as f32], color })
+            })
+            .collect()
+    }
+
+    /// `2/17` while a search has matches.
+    pub(crate) fn search_count(&self) -> Option<String> {
+        let s = self.search.as_ref().filter(|s| !s.hits.is_empty())?;
+        Some(format!("{}/{}", s.current.map_or(0, |c| c + 1), s.hits.len()))
+    }
+}
