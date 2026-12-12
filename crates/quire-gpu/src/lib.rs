@@ -110,6 +110,16 @@ fn quad<V>(r: RectF, viewport: (f32, f32), make: impl Fn([f32; 2], f32, f32) -> 
     ]
 }
 
+/// The texture coordinate shown at quad corner (u, v) when the texture is turned clockwise.
+fn turn_uv(u: f32, v: f32, rotation: u16) -> [f32; 2] {
+    match rotation % 360 {
+        90 => [v, 1.0 - u],
+        180 => [1.0 - u, 1.0 - v],
+        270 => [1.0 - v, u],
+        _ => [u, v],
+    }
+}
+
 struct PipelineDesc<'a> {
     label: &'a str,
     shader: &'a wgpu::ShaderModule,
@@ -341,7 +351,7 @@ impl Gpu {
         let tiles: Vec<TexVertex> = scene
             .tiles
             .iter()
-            .flat_map(|q| quad(q.dest, viewport, |pos, u, v| TexVertex { pos, uv: [u, v] }))
+            .flat_map(|q| quad(q.dest, viewport, |pos, u, v| TexVertex { pos, uv: turn_uv(u, v, q.rotation) }))
             .collect();
         let rect_buf = self.vertex_buffer("rects", bytemuck::cast_slice(&rects));
         let tile_buf = self.vertex_buffer("tiles", bytemuck::cast_slice(&tiles));

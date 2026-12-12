@@ -469,18 +469,39 @@ impl App {
 
     pub(crate) fn layout(&self, i: usize) -> DocLayout {
         let v = &self.views[i];
+        DocLayout::with(&self.shown_pages(i), v.zoom as f64, self.settings.page_padding, v.layout)
+    }
+
+    /// The document's pages as the view shows them: width and height swapped when turned.
+    fn shown_pages(&self, i: usize) -> Vec<crate::PageInfo> {
+        let v = &self.views[i];
         let pages = self.doc(v.doc).map(|d| d.pages.as_slice()).unwrap_or(&[]);
-        DocLayout::with(pages, v.zoom as f64, self.settings.page_padding, v.layout)
+        if !crate::tiles::turned(v.rotation) {
+            return pages.to_vec();
+        }
+        pages.iter().map(|p| crate::PageInfo { width: p.height, height: p.width, ..p.clone() }).collect()
+    }
+
+    /// Turn the view's pages to `rotation`, keeping the page at the top in view.
+    pub(crate) fn set_rotation(&mut self, i: usize, rotation: u16) {
+        let page = self.current_page(i);
+        self.views[i].rotation = rotation % 360;
+        self.refit(i);
+        let y = self.layout(i).pages.get(page).map_or(0.0, |p| p[1]);
+        self.views[i].scroll.1 = y;
+        self.clamp(i);
     }
 
     /// Zoom for the view's fit mode, or its current zoom when it has none. Fits the widest
     /// (and for fit page, the tallest) row, gaps included.
     fn refit(&mut self, i: usize) {
         let v = &self.views[i];
-        let Some(doc) = self.doc(v.doc) else { return };
+        if self.doc(v.doc).is_none() {
+            return;
+        }
         let (vw, vh) = (v.viewport.0 as f64, v.viewport.1 as f64);
         let pad = self.settings.page_padding;
-        let rows = DocLayout::row_sizes(&doc.pages, v.layout);
+        let rows = DocLayout::row_sizes(&self.shown_pages(i), v.layout);
         let fit_w = rows
             .iter()
             .filter(|r| r.0 > 0.0)
@@ -586,6 +607,7 @@ impl App {
         };
         let thumb = |p: usize| TileKey { doc: doc.id, page: p as u32, scale_milli: THUMB_SCALE_MILLI, col: 0, row: 0 };
         // Sharp tiles of page p that intersect the document-space region.
+        let rot = v.rotation;
         let tiles_in = |p: usize, (rx0, rx1): (f64, f64), (ry0, ry1): (f64, f64)| -> Vec<TileKey> {
             let [px, py, pw, ph] = l.pages[p];
             let (ix0, ix1) = (rx0.max(px), rx1.min(px + pw));
@@ -597,8 +619,14 @@ impl App {
             let (tw, th) = page_px((info.width, info.height), sharp);
             let last = |px_len: u32| (px_len.max(1) - 1) / TILE;
             let cell = |d: f64, max: u32| ((d * device).max(0.0) as u32 / TILE).min(max);
-            let (c0, c1) = (cell(ix0 - px, last(tw)), cell(ix1 - px - 1e-6, last(tw)));
-            let (r0, r1) = (cell(iy0 - py, last(th)), cell(iy1 - py - 1e-6, last(th)));
+            // The visible part of the page, back on the upright page the tiles are cut from.
+            let shown =
+                RectF { x: (ix0 - px) as f32, y: (iy0 - py) as f32, w: (ix1 - ix0) as f32, h: (iy1 - iy0) as f32 };
+            let up = crate::tiles::unrotate_rect(shown, (pw as f32, ph as f32), rot);
+            let (ux0, ux1) = (up.x as f64, (up.x + up.w) as f64);
+            let (uy0, uy1) = (up.y as f64, (up.y + up.h) as f64);
+            let (c0, c1) = (cell(ux0, last(tw)), cell(ux1 - 1e-6, last(tw)));
+            let (r0, r1) = (cell(uy0, last(th)), cell(uy1 - 1e-6, last(th)));
             let mut out = Vec::new();
             for row in r0..=r1 {
                 for col in c0..=c1 {

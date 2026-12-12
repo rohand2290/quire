@@ -157,7 +157,11 @@ fn cmd_adjust(app: &mut App, args: &[String], _count: Option<u32>) -> Out {
     Ok(vec![])
 }
 
-fn cmd_rotate(_app: &mut App, _args: &[String], _count: Option<u32>) -> Out {
+fn cmd_rotate(app: &mut App, _args: &[String], count: Option<u32>) -> Out {
+    let Some(i) = app.focused_index() else { return Ok(vec![]) };
+    let turns = (count.unwrap_or(1) % 4) as u16;
+    let rotation = (app.views[i].rotation + 90 * turns) % 360;
+    app.set_rotation(i, rotation);
     Ok(vec![])
 }
 

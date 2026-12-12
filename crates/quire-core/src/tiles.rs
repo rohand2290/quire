@@ -29,15 +29,24 @@ pub fn tile_dest(page_rect: RectF, size: (f32, f32), key: &TileKey) -> RectF {
 /// A rect in an upright page frame of size `frame` (any unit), as it appears after turning
 /// the page `rotation` degrees clockwise (0, 90, 180 or 270).
 pub fn rotate_rect(r: RectF, frame: (f32, f32), rotation: u16) -> RectF {
-    let _ = (frame, rotation);
-    r
+    let (w, h) = frame;
+    match rotation % 360 {
+        90 => RectF { x: h - r.y - r.h, y: r.x, w: r.h, h: r.w },
+        180 => RectF { x: w - r.x - r.w, y: h - r.y - r.h, w: r.w, h: r.h },
+        270 => RectF { x: r.y, y: w - r.x - r.w, w: r.h, h: r.w },
+        _ => r,
+    }
 }
 
 /// The inverse of `rotate_rect`: a rect in the turned page frame of size `shown`, back in the
 /// upright frame.
 pub fn unrotate_rect(r: RectF, shown: (f32, f32), rotation: u16) -> RectF {
-    let _ = (shown, rotation);
-    r
+    rotate_rect(r, shown, (360 - rotation % 360) % 360)
+}
+
+/// Whether `rotation` swaps a page's width and height.
+pub fn turned(rotation: u16) -> bool {
+    rotation % 180 == 90
 }
 
 #[cfg(test)]

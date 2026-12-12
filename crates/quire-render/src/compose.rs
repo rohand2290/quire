@@ -2,7 +2,7 @@
 //! then placeholders (the page thumbnail, then the nearest cached scale), then sharp tiles.
 //! Pure and generic over the cached tile type, so it is tested without a GPU.
 
-use quire_core::tiles::tile_dest;
+use quire_core::tiles::{rotate_rect, tile_dest, turned};
 use quire_core::{Frame, RectF, THUMB_SCALE_MILLI, TileKey};
 
 use crate::TileCache;
@@ -26,13 +26,18 @@ pub fn compose<T>(frame: &Frame, cache: &TileCache<T>) -> Composition {
     let s = frame.scale;
     let (vw, vh) = (frame.viewport.0 * s, frame.viewport.1 * s);
     let on_screen = |r: &RectF| r.x < vw && r.y < vh && r.x + r.w > 0.0 && r.y + r.h > 0.0;
-    let mut out = Composition::default();
+    let rot = frame.rotation;
+    let mut out = Composition { rotation: rot, ..Default::default() };
     for p in &frame.pages {
         let rect = RectF { x: p.rect.x * s, y: p.rect.y * s, w: p.rect.w * s, h: p.rect.h * s };
         out.pages.push(rect);
+        // Tiles are placed on the upright page, then the page is turned into `rect`.
+        let upright = if turned(rot) { (rect.h, rect.w) } else { (rect.w, rect.h) };
         let mut covered = false;
         let mut draw = |k: TileKey, out: &mut Composition| {
-            let d = tile_dest(rect, p.size, &k);
+            let d = tile_dest(RectF { x: 0.0, y: 0.0, w: upright.0, h: upright.1 }, p.size, &k);
+            let d = rotate_rect(d, upright, rot);
+            let d = RectF { x: d.x + rect.x, y: d.y + rect.y, ..d };
             if on_screen(&d) {
                 out.tiles.push((k, d));
                 covered = true;
