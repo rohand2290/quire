@@ -360,3 +360,21 @@ fn a_themes_file_on_disk_wins_over_the_builtin() {
     let l = load(&d.join("quirerc"), None);
     assert_eq!(l.config.color("default-bg"), parse_color("#010203").unwrap());
 }
+
+#[test]
+fn recolor_reverse_video_is_read_as_the_opposite_of_recolor_images() {
+    let p = |line: &str| parse_words(&w(line));
+    assert_eq!(p("set recolor-reverse-video true"), Ok(Some(set("recolor-images", Value::Bool(false)))));
+    assert_eq!(p("set recolor-reverse-video"), Ok(Some(set("recolor-images", Value::Bool(false)))));
+    assert_eq!(p("set recolor-reverse-video false"), Ok(Some(set("recolor-images", Value::Bool(true)))));
+    assert!(p("set recolor-reverse-video maybe").is_err_and(|e| e.contains("recolor-reverse-video")));
+}
+
+#[test]
+fn a_pasted_recolor_reverse_video_line_keeps_images_in_true_color() {
+    let parsed = parse_text("set recolor true\nset recolor-reverse-video true\n", Path::new("quirerc"), None);
+    assert!(parsed.errors.is_empty(), "{:?}", parsed.errors);
+    let (config, errors) = Config::from_parsed(&parsed);
+    assert!(errors.is_empty(), "{errors:?}");
+    assert!(!config.bool("recolor-images"));
+}
