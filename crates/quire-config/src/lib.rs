@@ -99,7 +99,7 @@ pub static OPTIONS: &[OptionSpec] = &[
     opt("window-title-basename", B, "false", "Window title shows the file name only"),
     opt("window-buttons-visible", B, "true", "Show the close, minimize and zoom buttons"),
     opt("window-titlebar-visible", B, "false", "Show the title bar with the file's path"),
-    opt("window-opacity", Kind::Float { min: 0.0, max: 1.0 }, "1.0", "Window and page background opacity; text and photos stay solid"),
+    opt("window-opacity", Kind::Float { min: 0.0, max: 1.0 }, "1.0", "Window/page opacity; text and photos stay solid"),
     opt("window-blur", Kind::Int { min: 0, max: 100 }, "0", "Blur radius behind a see-through window, in points"),
     opt("default-bg", C, "#1d2021", "Canvas color"),
     opt("default-fg", C, "#ebdbb2", "Canvas text color"),
