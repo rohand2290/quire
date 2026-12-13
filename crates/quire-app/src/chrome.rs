@@ -23,6 +23,10 @@ pub struct Backdrop {
     pub clear: [f64; 4],
     /// Blur radius for what shows through, in points; 0 while opaque.
     pub blur: i64,
+    /// How opaque page paper is: the opacity when translucent, else 1.
+    pub paper: f32,
+    /// The title bar strip's color (sRGB, straight alpha), when the title bar shows.
+    pub titlebar: [f64; 4],
 }
 
 /// The backdrop for a canvas of sRGB color `bg` at `opacity` (0-1) with `blur` points of blur.
@@ -41,6 +45,8 @@ pub fn backdrop(bg: [f32; 4], opacity: f64, blur: i64) -> Backdrop {
         window: [rgb[0], rgb[1], rgb[2], opacity],
         clear,
         blur: if translucent { blur.max(0) } else { 0 },
+        paper: 1.0,
+        titlebar: [0.0; 4],
     }
 }
 
@@ -64,6 +70,12 @@ fn set_blur(window: &objc2_app_kit::NSWindow, radius: i64) {
     if err != 0 {
         log::debug!("window blur not set (error {err})");
     }
+}
+
+/// Whether the window button `kind` is hidden, given the button and title bar settings.
+pub fn hides(kind: objc2_app_kit::NSWindowButton, buttons: bool, titlebar_visible: bool) -> bool {
+    let _ = (kind, buttons, titlebar_visible);
+    todo!()
 }
 
 /// Paint `window`'s background and title bar from `bg` (sRGB), let the desktop show
@@ -113,7 +125,9 @@ pub fn apply(
 
 #[cfg(test)]
 mod tests {
-    use super::{backdrop, titlebar};
+    use objc2_app_kit::NSWindowButton;
+
+    use super::{backdrop, hides, titlebar};
 
     const GRUVBOX: [f32; 4] = [0x1d as f32 / 255.0, 0x20 as f32 / 255.0, 0x21 as f32 / 255.0, 1.0];
 
@@ -153,22 +167,59 @@ mod tests {
     }
 
     #[test]
-    fn a_translucent_window_clears_the_canvas_to_nothing() {
-        let b = backdrop(GRUVBOX, 0.8, 0);
+    fn a_translucent_window_clears_the_canvas_to_its_color_at_the_opacity() {
+        let white = [1.0, 1.0, 1.0, 1.0];
 
-        let clear = b.clear;
+        let b = backdrop(white, 0.5, 0);
 
-        assert_eq!(clear, [0.0, 0.0, 0.0, 0.0]);
+        // Premultiplied in sRGB (0.5 of white), then linear for the sRGB target.
+        let half = ((0.5f64 + 0.055) / 1.055).powf(2.4);
+        assert!(b.clear.iter().zip([half, half, half, 0.5]).all(|(a, b)| (a - b).abs() < 1e-9), "{:?}", b.clear);
     }
 
     #[test]
-    fn a_translucent_window_background_takes_the_canvas_color_at_the_opacity() {
+    fn a_translucent_window_background_is_clear() {
+        let b = backdrop(GRUVBOX, 0.75, 0);
+
+        let alpha = b.window[3];
+
+        assert_eq!(alpha, 0.0);
+    }
+
+    #[test]
+    fn a_translucent_window_paper_takes_the_opacity() {
+        let b = backdrop(GRUVBOX, 0.8, 0);
+
+        let paper = b.paper;
+
+        assert_eq!(paper, 0.8);
+    }
+
+    #[test]
+    fn a_translucent_title_bar_takes_the_canvas_color_at_the_opacity() {
         let bg = [0.2, 0.4, 0.6, 1.0];
 
         let b = backdrop(bg, 0.75, 0);
 
-        let want = [0.2f32 as f64, 0.4f32 as f64, 0.6f32 as f64, 0.75];
-        assert_eq!(b.window, want);
+        assert_eq!(b.titlebar, [0.2f32 as f64, 0.4f32 as f64, 0.6f32 as f64, 0.75]);
+    }
+
+    #[test]
+    fn the_document_icon_hides_with_the_title_bar() {
+        let kind = NSWindowButton::DocumentIconButton;
+
+        let hidden = hides(kind, true, false);
+
+        assert!(hidden);
+    }
+
+    #[test]
+    fn the_document_icon_shows_with_the_title_bar() {
+        let kind = NSWindowButton::DocumentIconButton;
+
+        let hidden = hides(kind, true, true);
+
+        assert!(!hidden);
     }
 
     #[test]

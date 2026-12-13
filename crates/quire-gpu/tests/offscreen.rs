@@ -206,3 +206,24 @@ fn a_quad_marked_not_to_recolor_keeps_its_true_colors() {
     assert!(gray[0] == gray[1] && gray[1] == gray[2], "recolored: {gray:?}");
     assert_eq!(px(&rgba, 48, 16), [255, 0, 0, 255], "kept");
 }
+
+#[test]
+fn a_see_through_page_lets_its_paper_through() {
+    let gpu = pollster::block_on(Gpu::new(None, FORMAT)).expect("gpu");
+    let (target, view) = target(&gpu);
+    let white = PageTexture::upload(&gpu, 1, 1, &[255, 255, 255, 255]);
+    let off = quire_gpu::recolor::Recolor {
+        mode: quire_gpu::recolor::Mode::Off,
+        dark: [0.0; 3],
+        light: [1.0; 3],
+        gamma: 1.0,
+    };
+    gpu.set_recolor(&off.uniforms().with_paper_alpha(0.5));
+    let page = RectF { x: 0.0, y: 0.0, w: W as f32, h: H as f32 };
+    let quads = [PageQuad { texture: &white, dest: page, rotation: 0, clip: None, recolor: true }];
+
+    gpu.draw(&view, (W as f32, H as f32), [0.0; 4], &Scene { tiles: &quads, ..Default::default() });
+
+    let rgba = read_back(&gpu, &target);
+    assert_eq!(px(&rgba, 16, 16), [128, 128, 128, 128]);
+}

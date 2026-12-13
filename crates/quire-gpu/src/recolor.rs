@@ -32,7 +32,17 @@ pub struct RecolorUniforms {
     /// 0 off, 1 plain, 2 keep-hue.
     pub mode: u32,
     pub gamma: f32,
-    pub _pad: [u32; 2],
+    /// How opaque paper is drawn, 0-1; ink stays opaque.
+    pub paper_alpha: f32,
+    pub _pad: u32,
+}
+
+impl RecolorUniforms {
+    /// These settings with paper drawn `alpha` opaque, for a see-through window.
+    pub fn with_paper_alpha(self, alpha: f32) -> Self {
+        let _ = alpha;
+        todo!()
+    }
 }
 
 pub fn srgb_to_linear(c: f32) -> f32 {
@@ -101,6 +111,13 @@ impl Recolor {
         }
     }
 
+    /// One pixel as the shader writes it with paper `paper_alpha` opaque: linear RGB,
+    /// premultiplied in sRGB, and alpha.
+    pub fn shade(&self, c: [f32; 3], paper_alpha: f32) -> [f32; 4] {
+        let _ = (c, paper_alpha);
+        todo!()
+    }
+
     pub fn uniforms(&self) -> RecolorUniforms {
         let four = |c: [f32; 3]| [c[0], c[1], c[2], 1.0];
         RecolorUniforms {
@@ -114,7 +131,8 @@ impl Recolor {
                 Mode::KeepHue => 2,
             },
             gamma: self.gamma,
-            _pad: [0; 2],
+            paper_alpha: 1.0,
+            _pad: 0,
         }
     }
 }
@@ -238,5 +256,50 @@ mod tests {
         assert_eq!(gruvbox(Mode::Plain).uniforms().mode, 1);
         assert_eq!(gruvbox(Mode::Off).uniforms().mode, 0);
         assert_eq!(std::mem::size_of::<RecolorUniforms>() % 16, 0);
+    }
+
+    #[test]
+    fn recolored_paper_takes_the_paper_alpha() {
+        let r = gruvbox(Mode::Plain);
+
+        let alpha = r.shade([1.0; 3], 0.8)[3];
+
+        assert!((alpha - 0.8).abs() < 1e-5, "{alpha}");
+    }
+
+    #[test]
+    fn ink_stays_opaque_when_the_paper_is_see_through() {
+        let r = gruvbox(Mode::KeepHue);
+
+        let alpha = r.shade([0.0; 3], 0.8)[3];
+
+        assert_eq!(alpha, 1.0);
+    }
+
+    #[test]
+    fn unrecolored_paper_takes_the_paper_alpha_too() {
+        let r = gruvbox(Mode::Off);
+
+        let alpha = r.shade([1.0; 3], 0.8)[3];
+
+        assert!((alpha - 0.8).abs() < 1e-5, "{alpha}");
+    }
+
+    #[test]
+    fn see_through_paper_is_premultiplied_in_srgb() {
+        let r = gruvbox(Mode::Off);
+
+        let c = r.shade([1.0; 3], 0.5);
+
+        assert!((c[0] - srgb_to_linear(0.5)).abs() < 1e-5, "{c:?}");
+    }
+
+    #[test]
+    fn with_paper_alpha_sets_the_paper_opacity() {
+        let u = gruvbox(Mode::Plain).uniforms();
+
+        let see_through = u.with_paper_alpha(0.7);
+
+        assert_eq!(see_through.paper_alpha, 0.7);
     }
 }
