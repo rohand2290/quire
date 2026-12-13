@@ -6,7 +6,7 @@
 pub fn titlebar(bg: [f32; 4]) -> ([f64; 3], bool) {
     let rgb = [bg[0], bg[1], bg[2]].map(|c| c.clamp(0.0, 1.0) as f64);
     // Relative luminance of the sRGB color; below the midpoint the dark look reads better.
-    let lin = rgb.map(|c| if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) });
+    let lin = rgb.map(srgb_to_linear);
     let lum = 0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2];
     (rgb, lum < 0.18)
 }
@@ -27,13 +27,55 @@ pub struct Backdrop {
 
 /// The backdrop for a canvas of sRGB color `bg` at `opacity` (0-1) with `blur` points of blur.
 pub fn backdrop(bg: [f32; 4], opacity: f64, blur: i64) -> Backdrop {
-    let _ = (bg, opacity, blur);
-    todo!()
+    let rgb = [bg[0], bg[1], bg[2]].map(|c| c.clamp(0.0, 1.0) as f64);
+    let opacity = opacity.clamp(0.0, 1.0);
+    let translucent = opacity < 1.0;
+    let clear = if translucent {
+        [0.0; 4]
+    } else {
+        let [r, g, b] = rgb.map(srgb_to_linear);
+        [r, g, b, 1.0]
+    };
+    Backdrop {
+        translucent,
+        window: [rgb[0], rgb[1], rgb[2], opacity],
+        clear,
+        blur: if translucent { blur.max(0) } else { 0 },
+    }
 }
 
-/// Paint `window`'s title bar `bg` (sRGB), pick the matching look, show or hide the
-/// close, minimize and zoom buttons, and show the title bar or let the canvas fill it.
-pub fn apply(window: &objc2_app_kit::NSWindow, bg: [f32; 4], buttons: bool, titlebar_visible: bool) {
+fn srgb_to_linear(c: f64) -> f64 {
+    if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) }
+}
+
+// The window server's own blur for what shows through a window, as iTerm2 and other
+// terminals use it: private, but stable since macOS 10.x and the only way to pick a radius.
+#[link(name = "CoreGraphics", kind = "framework")]
+unsafe extern "C" {
+    fn CGSMainConnectionID() -> u32;
+    fn CGSSetWindowBackgroundBlurRadius(connection: u32, window: u32, radius: i32) -> i32;
+}
+
+fn set_blur(window: &objc2_app_kit::NSWindow, radius: i64) {
+    let Ok(number) = u32::try_from(window.windowNumber()) else { return };
+    let radius = radius.clamp(0, i32::MAX as i64) as i32;
+    // SAFETY: plain C calls with a live window's number; a bad number gives an error code.
+    let err = unsafe { CGSSetWindowBackgroundBlurRadius(CGSMainConnectionID(), number, radius) };
+    if err != 0 {
+        log::debug!("window blur not set (error {err})");
+    }
+}
+
+/// Paint `window`'s background and title bar from `bg` (sRGB), let the desktop show
+/// through it as `backdrop` says, pick the matching look, show or hide the close, minimize
+/// and zoom buttons, and show the title bar or let the canvas fill it.
+pub fn apply(
+    window: &objc2_app_kit::NSWindow,
+    bg: [f32; 4],
+    backdrop: &Backdrop,
+    buttons: bool,
+    titlebar_visible: bool,
+) {
     use objc2_app_kit::{
         NSAppearance, NSAppearanceCustomization, NSAppearanceNameAqua, NSAppearanceNameDarkAqua, NSColor,
         NSWindowButton, NSWindowStyleMask, NSWindowTitleVisibility,
@@ -56,9 +98,14 @@ pub fn apply(window: &objc2_app_kit::NSWindow, bg: [f32; 4], buttons: bool, titl
             b.setHidden(!buttons);
         }
     }
-    let ([r, g, b], dark) = titlebar(bg);
+    let (_, dark) = titlebar(bg);
     window.setTitlebarAppearsTransparent(true);
-    window.setBackgroundColor(Some(&NSColor::colorWithSRGBRed_green_blue_alpha(r, g, b, 1.0)));
+    // A translucent canvas clears to nothing, so this color, at the opacity, tints the
+    // whole window: the title bar and the canvas alike.
+    let [r, g, b, a] = backdrop.window;
+    window.setOpaque(!backdrop.translucent);
+    window.setBackgroundColor(Some(&NSColor::colorWithSRGBRed_green_blue_alpha(r, g, b, a)));
+    set_blur(window, backdrop.blur);
     // SAFETY: AppKit's appearance name constants.
     let name = unsafe { if dark { NSAppearanceNameDarkAqua } else { NSAppearanceNameAqua } };
     window.setAppearance(NSAppearance::appearanceNamed(name).as_deref());

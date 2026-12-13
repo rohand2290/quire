@@ -20,6 +20,7 @@ use quire_ui::{Align, Item};
 use raw_window_handle::{AppKitDisplayHandle, AppKitWindowHandle, RawDisplayHandle, RawWindowHandle};
 
 use crate::bench::Bench;
+use crate::chrome::Backdrop;
 use crate::shell::{self, SURFACE_FORMAT};
 use crate::text::TextRaster;
 
@@ -65,6 +66,11 @@ fn recolor_settings(c: &quire_config::Config) -> Recolor {
     )
 }
 
+/// The window's backdrop from the canvas color and the window options.
+fn backdrop(c: &quire_config::Config) -> Backdrop {
+    crate::chrome::backdrop(c.color("default-bg"), c.float("window-opacity"), c.int("window-blur"))
+}
+
 /// Send a tick to every window: a key timeout or a notification may have come due.
 fn tick_all() {
     for v in shell::with(|s| s.live_canvases()) {
@@ -83,7 +89,8 @@ pub struct CanvasState {
     doc: DocId,
     id: usize,
     surface: Option<wgpu::Surface<'static>>,
-    configured: (u32, u32),
+    /// The surface's size in device px, and whether it is see-through.
+    configured: (u32, u32, bool),
     /// The last wanted list from the core, re-sent if cached tiles get evicted.
     wanted: Vec<TileKey>,
     bench: Option<Bench>,
@@ -100,8 +107,9 @@ pub struct CanvasState {
     /// SHA-256 of the file as opened: highlights are kept by content, so they follow a moved
     /// or renamed file.
     hash: Option<String>,
-    /// The canvas color the title bar was last painted with.
-    chrome: Option<([f32; 4], bool, bool)>,
+    /// The canvas color and backdrop the window was last painted with, and the
+    /// button and title bar settings.
+    chrome: Option<([f32; 4], Backdrop, bool, bool)>,
 }
 
 pub struct CanvasIvars {
@@ -248,7 +256,7 @@ impl CanvasView {
             doc: doc.id,
             id: 0,
             surface: None,
-            configured: (0, 0),
+            configured: (0, 0, false),
             wanted: Vec::new(),
             bench: Bench::from_env(),
             closed: false,
@@ -447,7 +455,8 @@ impl CanvasView {
         let bg = st.app.config.color("default-bg");
         let buttons = st.app.config.bool("window-buttons-visible");
         let titlebar = st.app.config.bool("window-titlebar-visible");
-        let chrome_changed = st.chrome != Some((bg, buttons, titlebar));
+        let bd = backdrop(&st.app.config);
+        let chrome_changed = st.chrome != Some((bg, bd, buttons, titlebar));
         drop(st);
         if let Some(w) = self.window() {
             if w.title().to_string() != title {
@@ -455,8 +464,8 @@ impl CanvasView {
             }
             // The title bar follows the theme's canvas color.
             if chrome_changed {
-                crate::chrome::apply(&w, bg, buttons, titlebar);
-                self.ivars().state.borrow_mut().chrome = Some((bg, buttons, titlebar));
+                crate::chrome::apply(&w, bg, &bd, buttons, titlebar);
+                self.ivars().state.borrow_mut().chrome = Some((bg, bd, buttons, titlebar));
             }
         }
         self.pause(false);
@@ -657,13 +666,17 @@ impl CanvasView {
             return false;
         }
         let Some(gpu) = shell::with(|s| s.gpu.clone()) else { return false };
-        if st.configured != px {
+        let bd = backdrop(&st.app.config);
+        if st.configured != (px.0, px.1, bd.translucent) {
             let surface = st.surface.as_ref().expect("surface");
             let Some(mut config) = surface.get_default_config(&gpu.adapter, px.0, px.1) else { return false };
             config.format = SURFACE_FORMAT;
             config.present_mode = wgpu::PresentMode::Fifo;
+            // Premultiplied lets the layer be see-through where the canvas clears to nothing.
+            config.alpha_mode =
+                if bd.translucent { wgpu::CompositeAlphaMode::PreMultiplied } else { wgpu::CompositeAlphaMode::Opaque };
             surface.configure(&gpu.device, &config);
-            st.configured = px;
+            st.configured = (px.0, px.1, bd.translucent);
         }
         let waited = Instant::now();
         let acquired = st.surface.as_ref().expect("surface").get_current_texture();
@@ -672,13 +685,12 @@ impl CanvasView {
             wgpu::CurrentSurfaceTexture::Success(f) | wgpu::CurrentSurfaceTexture::Suboptimal(f) => f,
             other => {
                 log::warn!("skipping frame: {other:?}");
-                st.configured = (0, 0);
+                st.configured = (0, 0, false);
                 self.ivars().dirty.set(true);
                 return false;
             }
         };
         let view = surface_tex.texture.create_view(&Default::default());
-        let clear = linear(st.app.config.color("default-bg"));
         let rc = recolor_settings(&st.app.config);
         gpu.set_recolor(&rc.uniforms());
         // Blank page backgrounds are paper: recolored paper when recoloring.
@@ -709,8 +721,7 @@ impl CanvasView {
                 })
                 .collect();
             let scene = Scene { under: &under, tiles: &tiles, over: &over, text: &text_quads };
-            let clear = [clear[0] as f64, clear[1] as f64, clear[2] as f64, 1.0];
-            gpu.draw(&view, (px.0 as f32, px.1 as f32), clear, &scene);
+            gpu.draw(&view, (px.0 as f32, px.1 as f32), bd.clear, &scene);
             (c.missing, c.blank_pages > 0)
         });
         gpu.queue.present(surface_tex);
