@@ -129,6 +129,10 @@ pub static OPTIONS: &[OptionSpec] = &[
     opt("ruler-dim", Kind::Float { min: 0.0, max: 1.0 }, "0.5", "Dimming outside the ruler"),
 ];
 
+/// `recolor-reverse-video`, accepted for pasted zathurarc files and stored as the opposite
+/// of `recolor-images`. Not in `OPTIONS`, so completion offers only Quire's own name.
+static REVERSE_VIDEO: OptionSpec = opt("recolor-reverse-video", B, "false", "Keep images in true colors");
+
 pub fn find_option(name: &str) -> Option<&'static OptionSpec> {
     OPTIONS.iter().find(|o| o.name == name)
 }
@@ -273,6 +277,15 @@ pub fn parse_words(words: &[String]) -> Result<Option<Directive>, String> {
     let keys = |k: &str| quire_input::parse_keys(k);
     match (cmd.as_str(), rest) {
         ("set", []) => Err("set: missing option name".into()),
+        // zathura's name for keeping images in their true colors: the opposite of recolor-images.
+        ("set", [name, value @ ..]) if name == "recolor-reverse-video" => {
+            let keep = match value {
+                [] => true,
+                [v] => matches!(parse_value(&REVERSE_VIDEO, v)?, Value::Bool(true)),
+                _ => return Err(format!("set: too many values for {name}")),
+            };
+            Ok(Some(Directive::Set { name: "recolor-images".into(), value: Value::Bool(!keep) }))
+        }
         ("set", [name, value @ ..]) => {
             let spec = find_option(name).ok_or_else(|| format!("set: unknown option {name:?}"))?;
             let value = match (spec.kind, value) {

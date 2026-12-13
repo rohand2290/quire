@@ -124,6 +124,7 @@ them yet.
 | `recolor-lightcolor` | color | `#1d2021` | Paper becomes this |
 | `recolor-keephue` | bool | `false` | Keep hue of colored content |
 | `recolor-images` | bool | `true` | Also recolor raster images; `false` keeps photos in true color |
+| `recolor-reverse-video` | bool | | Accepted from zathurarc files: `true` sets `recolor-images false` |
 | `recolor-gamma` | number 0.1..10.0 | `1.0` | Lightness curve |
 | `render-threads` | int 1..32 | `3` | Render worker count (at launch) |
 | `cache-size` | int 64..65536 | `256` | Tile cache in MB (at launch) |
