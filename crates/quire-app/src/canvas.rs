@@ -23,6 +23,17 @@ use crate::bench::Bench;
 use crate::shell::{self, SURFACE_FORMAT};
 use crate::text::TextRaster;
 
+/// Replace the system clipboard's contents with `text`.
+fn copy_to_clipboard(text: &str) {
+    let pb = objc2_app_kit::NSPasteboard::generalPasteboard();
+    pb.clearContents();
+    // SAFETY: an AppKit constant, read on the main thread.
+    let kind = unsafe { objc2_app_kit::NSPasteboardTypeString };
+    if !pb.setString_forType(&objc2_foundation::NSString::from_str(text), kind) {
+        log::warn!("could not write to the clipboard");
+    }
+}
+
 fn srgb_to_linear(c: f32) -> f32 {
     if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) }
 }
@@ -204,6 +215,11 @@ define_class!(
         #[unsafe(method(zoomActualSize:))]
         fn zoom_actual(&self, _sender: Option<&AnyObject>) {
             self.command("zoom", &["reset"]);
+        }
+
+        #[unsafe(method(copy:))]
+        fn copy(&self, _sender: Option<&AnyObject>) {
+            self.command("copy", &[]);
         }
 
         #[unsafe(method(fitWidth:))]
@@ -509,7 +525,7 @@ impl CanvasView {
                         crate::store::with(|s| s.add_highlight(&hash, &h));
                     }
                 }
-                Effect::CopyText(_) => {}
+                Effect::CopyText(text) => copy_to_clipboard(&text),
                 Effect::ExportHighlights { path, markdown } => match std::fs::write(&path, markdown) {
                     Ok(()) => self.send(Event::Message(format!("highlights written to {}", path.display()))),
                     Err(e) => self.send(Event::Error(format!("{}: {e}", path.display()))),

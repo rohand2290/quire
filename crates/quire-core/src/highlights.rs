@@ -1,6 +1,6 @@
 //! Highlights: `v` selects whole text lines from the ruler, `h<letter>` saves them as
 //! character ranges in that letter's color, and saved highlights are drawn over the lines
-//! their characters sit on.
+//! their characters sit on, and `y` copies the selected lines to the clipboard.
 
 use crate::{App, DocId, Effect, Highlight, PageIndex, highlight_color};
 
@@ -76,6 +76,31 @@ impl App {
         self.visual = None;
         self.ruler = None;
         fx
+    }
+
+    /// `y` / `:copy`: the selected lines' text to the clipboard, ending the selection.
+    pub(crate) fn copy_selection(&mut self) -> Result<Vec<Effect>, String> {
+        let i = self.focused_index().ok_or("nothing selected")?;
+        let doc = self.views[i].doc;
+        let ((p0, _), (p1, _)) = self.selection().ok_or("nothing selected")?;
+        let mut text: Vec<&str> = vec![];
+        for page in p0..=p1 {
+            let range = self.selected_lines(doc, page);
+            if let Some(lines) = self.lines.get(&(doc, page)) {
+                text.extend(lines[range].iter().map(|l| l.text.as_str()));
+            }
+        }
+        let (n, text) = (text.len(), text.join("\n"));
+        self.visual = None;
+        self.ruler = None;
+        let mut fx = vec![];
+        if self.config.str("selection-clipboard") == "none" {
+            return Ok(fx);
+        }
+        fx.push(Effect::CopyText(text));
+        let noun = if n == 1 { "line" } else { "lines" };
+        self.notify(format!("copied {n} {noun}"), false, &mut fx);
+        Ok(fx)
     }
 
     pub(crate) fn highlights_arrived(&mut self, doc: DocId, list: Vec<Highlight>) {

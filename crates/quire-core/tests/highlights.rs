@@ -194,7 +194,11 @@ fn copy_with_nothing_selected_says_so() {
     let mut app = app();
     let fx = keys(&mut app, "y");
     assert!(copied(&fx).is_empty(), "{fx:?}");
-    assert!(app.notification().is_some_and(|(t, err)| err && t.contains("nothing selected")), "{:?}", app.notification());
+    assert!(
+        app.notification().is_some_and(|(t, err)| err && t.contains("nothing selected")),
+        "{:?}",
+        app.notification()
+    );
 }
 
 #[test]

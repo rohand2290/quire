@@ -1,4 +1,4 @@
-//! The main menu: Quire, File, View, Window. Items target the first responder chain.
+//! The main menu: Quire, File, Edit, View, Window. Items target the first responder chain.
 
 use objc2::rc::Retained;
 use objc2::runtime::Sel;
@@ -49,6 +49,7 @@ pub fn install_main_menu(mtm: MainThreadMarker) {
         "File",
         &[item(mtm, "Open…", Some(sel!(openDocument:)), "o"), item(mtm, "Close", Some(sel!(performClose:)), "w")],
     );
+    submenu(mtm, &bar, "Edit", &[item(mtm, "Copy", Some(sel!(copy:)), "c")]);
     let full = item(mtm, "Enter Full Screen", Some(sel!(toggleFullScreen:)), "f");
     full.setKeyEquivalentModifierMask(NSEventModifierFlags::Control | NSEventModifierFlags::Command);
     let fit_width = item(mtm, "Fit Width", Some(sel!(fitWidth:)), "1");

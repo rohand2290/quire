@@ -339,8 +339,8 @@ fn cmd_export_highlights(app: &mut App, _args: &[String], _count: Option<u32>) -
     app.export_highlights()
 }
 
-fn cmd_copy(_app: &mut App, _args: &[String], _count: Option<u32>) -> Out {
-    Ok(vec![])
+fn cmd_copy(app: &mut App, _args: &[String], _count: Option<u32>) -> Out {
+    app.copy_selection()
 }
 
 fn cmd_visual(app: &mut App, _args: &[String], _count: Option<u32>) -> Out {

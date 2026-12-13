@@ -21,6 +21,7 @@ A count before a key repeats it, or for `G` picks the page.
 | `gd`, Cmd + pointer | Label the references on screen; a label (or the pointer) previews its target, `Enter` goes there, any other key closes |
 | `gr` | Reading ruler on / off; while on, `j` `k` and counts move by lines |
 | `v`, then `h<letter>` | Select lines from the ruler (`j` `k` extend), save them as a highlight in that letter's color |
+| `v`, then `y`; Cmd-C | Select lines from the ruler, copy their text to the clipboard |
 | `Ctrl-w v`, `Ctrl-w w`, `Ctrl-w o` | Split this document, switch panes, keep only this pane |
 | `Tab` | Outline |
 | `H` `L` | Top / bottom of the current page |
@@ -52,6 +53,7 @@ Typed after `:`, and usable as the target of any `map` line.
 | `abort` | Clear pending keys, messages and search highlights |
 | `adjust width\|page\|text\|none` | Fit mode |
 | `bmark <name>`, `blist`, `bdelete <name>` | Add, list (and go to), remove a bookmark |
+| `copy` | Copy the selected lines' text to the clipboard |
 | `focus_inputbar [text]` | Open the inputbar with `text` typed (`:`, `/` or `?` first) |
 | `export_highlights` | Write this document's highlights to `<name>-highlights.md` |
 | `focus_next` | The other pane |
@@ -111,7 +113,7 @@ them yet.
 | `cache-size` | int 64..65536 | `256` | Tile cache in MB (at launch) |
 | `reload-debounce` | int 0..10000 | `150` | ms of quiet before auto-reload |
 | `use-page-labels` | bool | `true` | Use the PDF's page labels |
-| `selection-clipboard` | `clipboard`\|`none` | `clipboard` | Where selections are copied (not used yet) |
+| `selection-clipboard` | `clipboard`\|`none` | `clipboard` | Where selections are copied: `none` leaves the clipboard alone |
 | `window-title-basename` | bool | `false` | Window title shows the file name only, not the path |
 | `window-buttons-visible` | bool | `true` | Show the close, minimize and zoom buttons |
 | `window-titlebar-visible` | bool | `false` | Show the title bar with the file's path; when off, the page fills the window and the buttons float over it |

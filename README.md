@@ -80,6 +80,7 @@ Common keys:
 | `+` `-` `=` | Zoom in / out / 100% |
 | `Ctrl-r` | Recolor (dark mode) |
 | `gr` | Reading ruler |
+| `v` then `y` | Select lines and copy them |
 | `Ctrl-w v` | Split view |
 | `o` | Recent files |
 | `:` | Command line |
