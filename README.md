@@ -39,6 +39,22 @@ brew install --cask rohand2290/quire/quire
 Quire is ad-hoc signed, not notarized, so the cask clears the quarantine flag that would
 make Gatekeeper refuse to open it.
 
+Without Homebrew, download `Quire-<version>.zip` from the
+[releases page](https://github.com/rohand2290/quire/releases), unzip it and move
+`Quire.app` to `/Applications`. Because Quire is signed but not notarized, the first launch
+asks for a one-time approval instead of failing with "Quire is damaged":
+
+- **macOS 15 and later:** macOS says it could not verify that Quire is free of malware.
+  Click **Done**, open **System Settings > Privacy & Security**, click **Open Anyway** next
+  to the message about Quire, and confirm.
+- **macOS 14:** Control-click Quire in Finder, choose **Open**, then **Open** again.
+
+After that it opens normally. To skip the prompt, clear the quarantine flag yourself:
+
+```sh
+xattr -dr com.apple.quarantine /Applications/Quire.app
+```
+
 To build from source you need a stable [Rust toolchain](https://rustup.rs):
 
 ```sh
@@ -97,6 +113,19 @@ include themes/nord
 
 The defaults are in [`assets/default.quirerc`](assets/default.quirerc). The full list of
 keys, commands and options is in [docs/reference.md](docs/reference.md).
+
+## Tiling window managers
+
+Quire opens a normal window with a full-screen button, so tiling window managers such as
+AeroSpace tile it instead of floating it. Keep `window-buttons-visible` on, since hiding
+the buttons may make a window manager treat the window as a dialog. The bundle ID is
+`dev.quire.reader`, for rules in your window manager's config. In AeroSpace:
+
+```toml
+[[on-window-detected]]
+if.app-id = 'dev.quire.reader'
+run = 'move-node-to-workspace 2'
+```
 
 ## Development
 
