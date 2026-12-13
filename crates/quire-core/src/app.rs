@@ -639,7 +639,7 @@ impl App {
                 highlight_fg: c("completion-highlight-fg"),
             };
             let max = self.config.int("n-completion-items").max(1) as usize;
-            out.extend(quire_ui::completion(w, y, lh, &p.rows(), Some(p.selected), max, &colors));
+            out.extend(quire_ui::completion(w, y, lh, &p.drawn_rows(), Some(p.selected), max, &colors));
             return out;
         }
         if self.mode == Mode::Command {

@@ -4,6 +4,7 @@
 mod common;
 use common::*;
 use quire_core::OutlineItem;
+use quire_ui::Align;
 
 fn item(title: &str, page: u32, y: f32, children: Vec<OutlineItem>) -> OutlineItem {
     OutlineItem { title: title.into(), page: Some(page), y, children }
@@ -210,4 +211,24 @@ fn other_pickers_still_filter_as_you_type() {
     app.handle(Event::Files { recent: vec!["/p/alpha.pdf".into(), "/p/beta.pdf".into()], folder: vec![] });
     keys(&mut app, "bet");
     assert_eq!(rows(&app).len(), 1, "{:?}", rows(&app));
+}
+
+/// The row texts drawn on screen, left-aligned (the page numbers are right-aligned).
+fn drawn(app: &App) -> Vec<String> {
+    texts(app).into_iter().filter(|(_, a)| *a == Align::Left).map(|(t, _)| t).skip(1).collect()
+}
+
+#[test]
+fn entries_with_sections_are_drawn_with_a_fold_marker() {
+    let mut app = opened();
+    assert_eq!(drawn(&app), vec!["  Introduction", "▸ Method", "  Results"]);
+    keys(&mut app, "jl");
+    assert_eq!(drawn(&app), vec!["  Introduction", "▾ Method", "    Data collection", "    Model", "  Results"]);
+}
+
+#[test]
+fn search_results_are_drawn_without_fold_markers() {
+    let mut app = opened();
+    keys(&mut app, "/met");
+    assert_eq!(drawn(&app), vec!["Method"]);
 }

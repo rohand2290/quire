@@ -216,6 +216,11 @@ impl Picker {
         format!("{}: {}", self.title, self.query)
     }
 
+    /// The rows as drawn.
+    pub fn drawn_rows(&self) -> Vec<CompletionRow> {
+        self.rows()
+    }
+
     pub fn rows(&self) -> Vec<CompletionRow> {
         self.shown.iter().map(|&k| (self.items[k].text.clone(), self.items[k].detail.clone())).collect()
     }
