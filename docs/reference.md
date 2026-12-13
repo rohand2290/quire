@@ -179,7 +179,8 @@ map ZZ            quit
 
 `QUIRE_BENCH=scroll` or `QUIRE_BENCH=zoom` drives the window with synthetic trackpad input,
 prints frame timing, dropped frames and blank-page frames, and quits. `QUIRE_BENCH_SECONDS`
-(default 20) and `QUIRE_BENCH_SPEED` (scroll, px/s, default 3000) tune it.
+(default 20), `QUIRE_BENCH_SPEED` (scroll, px/s, default 3000) and `QUIRE_BENCH_ZOOM` (zoom,
+peak as a multiple of the starting zoom, at least 1, default 3) tune it.
 
 ```sh
 python3 tests/fixtures/src/make_scan.py --pages 500 --distinct 50 --dpi 200 --noise 12 --out target/bench/scan-500.pdf
