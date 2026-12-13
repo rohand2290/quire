@@ -3,7 +3,7 @@
 
 use std::path::{Path, PathBuf};
 
-use crate::picker::{PickAction, PickItem, Picker};
+use crate::picker::{Browse, PickAction, PickItem, Picker};
 use crate::{App, Bookmark, DocState, Effect, Fit, Layout};
 
 impl App {
@@ -110,7 +110,18 @@ impl App {
             self.notify("no other PDFs: recent files and this folder are empty".into(), false, fx);
             return;
         }
-        self.open_picker(Picker::new("Open", items));
+        let mut picker = Picker::new("Open", items.clone());
+        picker.browse = Some(Browse {
+            recent: items,
+            home: self.home().map(Path::to_path_buf),
+            cwd: here.as_deref().and_then(Path::parent).map(Path::to_path_buf),
+        });
+        self.open_picker(picker);
+    }
+
+    /// The shell listed a folder for path completion in the open picker.
+    pub(crate) fn dir_arrived(&mut self, _dir: PathBuf, _dirs: Vec<PathBuf>, _pdfs: Vec<PathBuf>) {
+        todo!()
     }
 
     pub(crate) fn list_files(&self) -> Effect {

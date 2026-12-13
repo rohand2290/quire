@@ -181,3 +181,146 @@ fn colon_open_still_takes_a_path() {
     let fx = keys(&mut app, ":open ~/x.pdf<CR>");
     assert!(fx.contains(&Effect::OpenDocument("/home/r/x.pdf".into())), "{fx:?}");
 }
+
+#[test]
+fn colon_open_without_a_path_lists_recent_and_nearby_files() {
+    let mut app = app();
+
+    let fx = keys(&mut app, ":open<CR>");
+
+    assert!(fx.contains(&Effect::ListFiles { dir: Some("/home/r/papers".into()) }), "{fx:?}");
+}
+
+// --- Path completion in the open picker ---
+
+/// Press `o` and answer with one recent file, so the picker is open.
+fn open_picker() -> App {
+    let mut app = app();
+    keys(&mut app, "o");
+    app.handle(Event::Files { recent: vec!["/home/r/books/topology.pdf".into()], folder: vec![] });
+    app
+}
+
+fn listing(dir: &str, dirs: &[&str], pdfs: &[&str]) -> Event {
+    Event::Dir {
+        dir: dir.into(),
+        dirs: dirs.iter().map(|d| format!("{dir}/{d}").into()).collect(),
+        pdfs: pdfs.iter().map(|f| format!("{dir}/{f}").into()).collect(),
+    }
+}
+
+fn row_names(app: &App) -> Vec<String> {
+    app.picker().unwrap().1.into_iter().map(|r| r.0).collect()
+}
+
+#[test]
+fn typing_a_path_asks_for_that_folder() {
+    let mut app = open_picker();
+
+    let fx = keys(&mut app, "~/books/");
+
+    assert!(fx.contains(&Effect::ListDir { dir: "/home/r/books".into() }), "{fx:?}");
+}
+
+#[test]
+fn a_relative_path_is_read_from_the_document_folder() {
+    let mut app = open_picker();
+
+    let fx = keys(&mut app, "./");
+
+    assert!(fx.contains(&Effect::ListDir { dir: "/home/r/papers".into() }), "{fx:?}");
+}
+
+#[test]
+fn path_rows_are_matching_folders_then_pdfs() {
+    let mut app = open_picker();
+    keys(&mut app, "~/b");
+
+    app.handle(listing("/home/r", &["books", "bin", "papers"], &["a.pdf", "big.pdf"]));
+
+    assert_eq!(row_names(&app), vec!["books/", "bin/", "big.pdf"]);
+}
+
+#[test]
+fn hidden_entries_are_left_out_unless_the_name_starts_with_a_dot() {
+    let mut app = open_picker();
+    keys(&mut app, "~/");
+
+    app.handle(listing("/home/r", &[".cache", "books"], &[]));
+
+    assert_eq!(row_names(&app), vec!["books/"]);
+}
+
+#[test]
+fn a_listing_of_another_folder_is_ignored() {
+    let mut app = open_picker();
+    keys(&mut app, "~/b");
+
+    app.handle(listing("/home/r/papers", &["books"], &[]));
+
+    assert!(row_names(&app).is_empty());
+}
+
+#[test]
+fn tab_completes_the_path_to_the_selected_row() {
+    let mut app = open_picker();
+    keys(&mut app, "~/bo");
+    app.handle(listing("/home/r", &["books"], &[]));
+
+    keys(&mut app, "<Tab>");
+
+    assert_eq!(app.picker().unwrap().0, "Open: ~/books/");
+}
+
+#[test]
+fn tab_again_cycles_to_the_next_row() {
+    let mut app = open_picker();
+    keys(&mut app, "~/b");
+    app.handle(listing("/home/r", &["books", "bin"], &[]));
+
+    keys(&mut app, "<Tab><Tab>");
+
+    assert_eq!(app.picker().unwrap().0, "Open: ~/bin/");
+}
+
+#[test]
+fn enter_on_a_folder_lists_what_is_inside() {
+    let mut app = open_picker();
+    keys(&mut app, "~/bo");
+    app.handle(listing("/home/r", &["books"], &[]));
+
+    let fx = keys(&mut app, "<CR>");
+
+    assert!(fx.contains(&Effect::ListDir { dir: "/home/r/books".into() }), "{fx:?}");
+}
+
+#[test]
+fn enter_on_a_pdf_opens_it() {
+    let mut app = open_picker();
+    keys(&mut app, "~/bo");
+    app.handle(listing("/home/r", &[], &["book.pdf"]));
+
+    let fx = keys(&mut app, "<CR>");
+
+    assert!(fx.contains(&Effect::OpenDocumentAt { path: "/home/r/book.pdf".into(), at: None }), "{fx:?}");
+}
+
+#[test]
+fn enter_on_a_path_with_no_rows_opens_that_path() {
+    let mut app = open_picker();
+    keys(&mut app, "/tmp/x.pdf");
+
+    let fx = keys(&mut app, "<CR>");
+
+    assert!(fx.contains(&Effect::OpenDocument("/tmp/x.pdf".into())), "{fx:?}");
+}
+
+#[test]
+fn erasing_the_path_brings_back_the_recent_files() {
+    let mut app = open_picker();
+    keys(&mut app, "~/");
+
+    keys(&mut app, "<BS><BS>");
+
+    assert_eq!(row_names(&app), vec!["topology.pdf"]);
+}

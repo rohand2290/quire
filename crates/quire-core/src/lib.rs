@@ -286,6 +286,12 @@ pub enum Event {
         recent: Vec<std::path::PathBuf>,
         folder: Vec<std::path::PathBuf>,
     },
+    /// The subfolders and PDFs in `dir`, asked for with `ListDir`, each sorted by name.
+    Dir {
+        dir: std::path::PathBuf,
+        dirs: Vec<std::path::PathBuf>,
+        pdfs: Vec<std::path::PathBuf>,
+    },
     /// Text line boxes of a page in reading order (displayed points), for the ruler.
     Lines {
         doc: DocId,
@@ -375,6 +381,10 @@ pub enum Effect {
     /// Answer with `Event::Files`: recent files, and the PDFs in `dir`.
     ListFiles {
         dir: Option<std::path::PathBuf>,
+    },
+    /// Answer with `Event::Dir`: the subfolders and PDFs in `dir`, for path completion.
+    ListDir {
+        dir: std::path::PathBuf,
     },
     /// Read the document's outline and answer with `Event::Outline`.
     FindOutline {

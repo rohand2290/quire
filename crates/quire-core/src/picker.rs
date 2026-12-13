@@ -40,6 +40,24 @@ pub struct Picker {
     pub selected: usize,
     /// The tree state, for the outline.
     pub tree: Option<Tree>,
+    /// Path completion, for the open picker.
+    pub browse: Option<Browse>,
+}
+
+/// The open picker lists recent and nearby files until the query looks like a path (it
+/// starts with `/`, `~` or `.`); then it lists that folder's subfolders and PDFs.
+#[derive(Clone, Debug, Default)]
+pub struct Browse {
+    /// The recent and nearby files, shown when the query is not a path.
+    pub recent: Vec<PickItem>,
+    /// For `~`, and the folder relative paths start from.
+    pub home: Option<std::path::PathBuf>,
+    pub cwd: Option<std::path::PathBuf>,
+}
+
+/// Whether the open picker's query is a path rather than a file name to match.
+pub fn is_path(query: &str) -> bool {
+    query.starts_with(['/', '~', '.'])
 }
 
 #[derive(Clone, Debug, Default)]
@@ -73,7 +91,8 @@ pub fn fuzzy(query: &str, text: &str) -> Option<i32> {
 
 impl Picker {
     pub fn new(title: &str, items: Vec<PickItem>) -> Self {
-        let mut p = Self { title: title.into(), items, query: String::new(), shown: vec![], selected: 0, tree: None };
+        let mut p =
+            Self { title: title.into(), items, query: String::new(), shown: vec![], selected: 0, tree: None, browse: None };
         p.filter();
         p
     }
@@ -192,6 +211,9 @@ impl Picker {
     }
 
     fn filter(&mut self) {
+        if self.browse.is_some() && is_path(&self.query) {
+            todo!()
+        }
         if let Some(t) = &self.tree
             && self.query.is_empty()
         {

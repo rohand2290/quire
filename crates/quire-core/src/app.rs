@@ -375,6 +375,7 @@ impl App {
             }
             Event::Bookmarks(list) => self.bookmarks_arrived(list, &mut fx),
             Event::Files { recent, folder } => self.files_arrived(recent, folder, &mut fx),
+            Event::Dir { dir, dirs, pdfs } => self.dir_arrived(dir, dirs, pdfs),
             Event::TextBounds { doc, bounds } => {
                 for (p, b) in bounds {
                     self.text_bounds.insert((doc, p), b);

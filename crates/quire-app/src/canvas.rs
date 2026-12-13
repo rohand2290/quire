@@ -522,6 +522,7 @@ impl CanvasView {
                     let recent = recent.into_iter().filter(|p| p.is_file()).collect();
                     self.send(Event::Files { recent, folder: dir.map(|d| pdfs_in(&d)).unwrap_or_default() });
                 }
+                Effect::ListDir { .. } => todo!(),
                 Effect::OpenSplit(path) => match crate::window::read_pages(&path) {
                     Ok(pages) => {
                         let id = shell::with(|s| s.open_doc(path.clone()));
