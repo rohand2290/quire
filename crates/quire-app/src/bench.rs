@@ -2,8 +2,9 @@
 //!
 //! Drives the view with synthetic scroll or pinch events from the display link, as a trackpad
 //! would, records frame timing and blank pages, prints a summary to stderr and quits.
-//! `QUIRE_BENCH_SECONDS` (default 20) and `QUIRE_BENCH_SPEED` (scroll, logical px/s, default
-//! 3000) tune it.
+//! `QUIRE_BENCH_SECONDS` (default 20), `QUIRE_BENCH_SPEED` (scroll, logical px/s, default
+//! 3000) and `QUIRE_BENCH_ZOOM` (zoom, peak as a multiple of the starting zoom, at least 1,
+//! default 3) tune it.
 
 use quire_core::{App, Event};
 
@@ -19,6 +20,7 @@ pub struct Bench {
     mode: Mode,
     seconds: f64,
     speed: f64,
+    zoom_amp: f64,
     direction: f64,
     start: Option<f64>,
     last: Option<f64>,
@@ -45,6 +47,7 @@ impl Bench {
             mode,
             seconds: num("QUIRE_BENCH_SECONDS", 20.0),
             speed: num("QUIRE_BENCH_SPEED", 3000.0),
+            zoom_amp: zoom_amp(std::env::var("QUIRE_BENCH_ZOOM").ok().as_deref()),
             direction: 1.0,
             start: None,
             last: None,
@@ -77,9 +80,8 @@ impl Bench {
                 vec![Event::Scroll { dx: 0.0, dy: -self.direction * self.speed * dt, precise: true }]
             }
             Mode::Zoom => {
-                // Zoom between 100 % and 300 % of the starting zoom with a 4 s period, at the center.
-                let t = ts - start;
-                let target = 1.0 + (1.0 - (std::f64::consts::TAU * t / 4.0).cos());
+                // Zoom between 100 % and `zoom_amp` × the starting zoom, at the center.
+                let target = zoom_target(self.zoom_amp, ts - start);
                 let start_zoom = *self.base_zoom.get_or_insert(view.zoom as f64);
                 let factor = start_zoom * target / view.zoom as f64;
                 let at = (view.viewport.0 / 2.0, view.viewport.1 / 3.0);
@@ -132,5 +134,97 @@ impl Bench {
         eprintln!("  frame work p99    {:.2} ms (120 Hz budget 8.33 ms)", s.work_p99_ms);
         eprintln!("  blank-page frames {}", s.frames_with_blank_page);
         eprintln!("  tile cache        {cache_mb:.0} MB now, {:.0} MB peak", self.max_cache_mb);
+    }
+}
+
+const DEFAULT_ZOOM_AMP: f64 = 3.0;
+
+/// Peak zoom of the zoom bench, as a multiple of the starting zoom, from `QUIRE_BENCH_ZOOM`.
+/// Unset, unparsable, non-finite or below 1 gives the default.
+fn zoom_amp(raw: Option<&str>) -> f64 {
+    let _ = raw;
+    todo!()
+}
+
+/// Zoom target at `t` seconds into the run: from 1 up to `amp` and back with a 4 s period.
+fn zoom_target(amp: f64, t: f64) -> f64 {
+    let _ = (amp, t);
+    todo!()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn zoom_amp_defaults_to_three_when_unset() {
+        let raw = None;
+
+        let amp = zoom_amp(raw);
+
+        assert_eq!(amp, 3.0);
+    }
+
+    #[test]
+    fn zoom_amp_reads_the_given_value() {
+        let raw = Some("1.5");
+
+        let amp = zoom_amp(raw);
+
+        assert_eq!(amp, 1.5);
+    }
+
+    #[test]
+    fn zoom_amp_falls_back_to_default_for_nan() {
+        let raw = Some("NaN");
+
+        let amp = zoom_amp(raw);
+
+        assert_eq!(amp, 3.0);
+    }
+
+    #[test]
+    fn zoom_amp_falls_back_to_default_for_infinity() {
+        let raw = Some("inf");
+
+        let amp = zoom_amp(raw);
+
+        assert_eq!(amp, 3.0);
+    }
+
+    #[test]
+    fn zoom_amp_falls_back_to_default_below_one() {
+        let raw = Some("0.5");
+
+        let amp = zoom_amp(raw);
+
+        assert_eq!(amp, 3.0);
+    }
+
+    #[test]
+    fn zoom_amp_falls_back_to_default_for_text() {
+        let raw = Some("big");
+
+        let amp = zoom_amp(raw);
+
+        assert_eq!(amp, 3.0);
+    }
+
+    #[test]
+    fn zoom_target_starts_at_one() {
+        let amp = 3.0;
+
+        let target = zoom_target(amp, 0.0);
+
+        assert_eq!(target, 1.0);
+    }
+
+    #[test]
+    fn zoom_target_peaks_at_amp_halfway_through_the_period() {
+        let amp = 3.0;
+
+        let target = zoom_target(amp, 2.0);
+
+        assert!((target - amp).abs() < 1e-9, "target {target}");
     }
 }
