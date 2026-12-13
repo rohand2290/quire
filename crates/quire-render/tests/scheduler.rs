@@ -5,7 +5,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
-use parking_lot::Mutex;
+use parking_lot::{Condvar, Mutex};
 use quire_core::{DocId, TileKey};
 use quire_render::{Done, Renderer, Scheduler, Tile};
 
@@ -20,6 +20,39 @@ struct Fake {
     log: Arc<Mutex<Vec<Call>>>,
     open: HashMap<DocId, ()>,
     delay: Duration,
+    gate: Option<Arc<Gate>>,
+}
+
+/// Holds page 0's render after it starts, until the test opens the gate, so a test can act
+/// while a tile is in flight without guessing how long that takes.
+#[derive(Default)]
+struct Gate {
+    /// (page 0 started, gate open)
+    state: Mutex<(bool, bool)>,
+    cv: Condvar,
+}
+
+impl Gate {
+    fn hold(&self) {
+        let mut st = self.state.lock();
+        st.0 = true;
+        self.cv.notify_all();
+        while !st.1 {
+            self.cv.wait(&mut st);
+        }
+    }
+
+    fn wait_started(&self) {
+        let mut st = self.state.lock();
+        while !st.0 {
+            assert!(!self.cv.wait_for(&mut st, Duration::from_secs(5)).timed_out(), "page 0 never started");
+        }
+    }
+
+    fn open(&self) {
+        self.state.lock().1 = true;
+        self.cv.notify_all();
+    }
 }
 
 impl Renderer for Fake {
@@ -39,6 +72,9 @@ impl Renderer for Fake {
         if !self.open.contains_key(&key.doc) {
             return Err(format!("doc {} not open", key.doc));
         }
+        if let Some(g) = self.gate.as_ref().filter(|_| key.page == 0) {
+            g.hold();
+        }
         std::thread::sleep(self.delay);
         self.log.lock().push(Call::Render(key));
         Ok(Tile { key, w: 1, h: 1, rgba: vec![key.page as u8, 0, 0, 255] })
@@ -46,11 +82,19 @@ impl Renderer for Fake {
 }
 
 fn scheduler(workers: usize, delay_ms: u64) -> (Scheduler, Arc<Mutex<Vec<Call>>>) {
+    scheduler_with(workers, delay_ms, None)
+}
+
+fn scheduler_with(workers: usize, delay_ms: u64, gate: Option<Arc<Gate>>) -> (Scheduler, Arc<Mutex<Vec<Call>>>) {
     let log = Arc::new(Mutex::new(Vec::new()));
     let l = log.clone();
     let factory = Arc::new(move || {
-        Box::new(Fake { log: l.clone(), open: HashMap::new(), delay: Duration::from_millis(delay_ms) })
-            as Box<dyn Renderer>
+        Box::new(Fake {
+            log: l.clone(),
+            open: HashMap::new(),
+            delay: Duration::from_millis(delay_ms),
+            gate: gate.clone(),
+        }) as Box<dyn Renderer>
     });
     (Scheduler::new(workers, factory, Arc::new(|| {})), log)
 }
@@ -118,11 +162,13 @@ fn a_single_worker_renders_in_priority_order() {
 
 #[test]
 fn replacing_the_wanted_set_cancels_queued_tiles() {
-    let (s, log) = scheduler(1, 30);
+    let gate = Arc::new(Gate::default());
+    let (s, log) = scheduler_with(1, 0, Some(gate.clone()));
     s.open(1, "/tmp/a.pdf".into());
     s.want((0..10).map(|p| k(1, p)).collect());
-    std::thread::sleep(Duration::from_millis(10)); // the worker is busy with page 0
+    gate.wait_started(); // the worker is busy with page 0, and stays so until the gate opens
     s.want(vec![k(1, 42)]);
+    gate.open();
     // Page 0 was already being rendered; it is dropped on receipt, as nobody wants it now.
     let done = collect(&s, 1);
     std::thread::sleep(Duration::from_millis(100));
@@ -164,7 +210,8 @@ fn wake_is_called_after_each_result() {
     let c = count.clone();
     let log = Arc::new(Mutex::new(Vec::new()));
     let factory = Arc::new(move || {
-        Box::new(Fake { log: log.clone(), open: HashMap::new(), delay: Duration::ZERO }) as Box<dyn Renderer>
+        Box::new(Fake { log: log.clone(), open: HashMap::new(), delay: Duration::ZERO, gate: None })
+            as Box<dyn Renderer>
     });
     let s = Scheduler::new(1, factory, Arc::new(move || *c.lock() += 1));
     s.open(1, "/tmp/a.pdf".into());
