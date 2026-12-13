@@ -92,7 +92,7 @@ pub static OPTIONS: &[OptionSpec] = &[
     opt("recolor-images", B, "true", "Also recolor raster images; false keeps photos in true color"),
     opt("recolor-gamma", Kind::Float { min: 0.1, max: 10.0 }, "1.0", "Lightness curve"),
     opt("render-threads", Kind::Int { min: 1, max: 32 }, "3", "Render worker count (at launch)"),
-    opt("cache-size", Kind::Int { min: 64, max: 65536 }, "512", "Tile cache in MB (at launch)"),
+    opt("cache-size", Kind::Int { min: 64, max: 65536 }, "256", "Tile cache in MB (at launch)"),
     opt("reload-debounce", Kind::Int { min: 0, max: 10000 }, "150", "ms of quiet before auto-reload"),
     opt("use-page-labels", B, "true", "Use the PDF's page labels"),
     opt("selection-clipboard", Kind::Choice(&["clipboard", "none"]), "clipboard", "Where selections are copied"),
