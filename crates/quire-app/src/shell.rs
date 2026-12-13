@@ -146,8 +146,8 @@ impl Shell {
         let started = std::time::Instant::now();
         let mut n = 0;
         while n == 0 || started.elapsed() < UPLOAD_BUDGET {
-            match self.scheduler.done.try_recv() {
-                Ok(Done::Tile(t)) => {
+            match self.scheduler.try_recv() {
+                Some(Done::Tile(t)) => {
                     if !self.open_docs.contains(&t.key.doc) {
                         continue;
                     }
@@ -159,15 +159,15 @@ impl Shell {
                     let size = tex.bytes();
                     self.cache.insert(t.key, tex, size);
                 }
-                Ok(Done::Error { key, msg }) => log::error!("render {key:?}: {msg}"),
-                Err(_) => return (n, false),
+                Some(Done::Error { key, msg }) => log::error!("render {key:?}: {msg}"),
+                None => return (n, false),
             }
         }
-        (n, !self.scheduler.done.is_empty())
+        (n, self.scheduler.has_results())
     }
 
     /// No queued or in-flight work for anyone.
     pub fn idle(&self) -> bool {
-        self.scheduler.backlog() == (0, 0) && self.scheduler.done.is_empty()
+        self.scheduler.backlog() == (0, 0) && !self.scheduler.has_results()
     }
 }

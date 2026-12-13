@@ -56,7 +56,8 @@ struct Inner {
 
 pub struct Scheduler {
     inner: Arc<Inner>,
-    pub done: Receiver<Done>,
+    /// Finished jobs. Read through `try_recv`, which marks tiles received.
+    done: Receiver<Done>,
     threads: Vec<std::thread::JoinHandle<()>>,
 }
 
@@ -105,14 +106,45 @@ impl Scheduler {
         self.inner.work.notify_all();
     }
 
-    /// The next finished job, if one is waiting.
+    /// The next finished job, if one is waiting. Finished tiles the latest `want` no longer
+    /// lists are dropped here, so they cost no upload.
     pub fn try_recv(&self) -> Option<Done> {
-        self.done.try_recv().ok()
+        loop {
+            let done = self.done.try_recv().ok()?;
+            if let Some(d) = self.receive(done) {
+                return Some(d);
+            }
+        }
     }
 
     /// The next finished job, waiting up to `timeout` for one.
     pub fn recv_timeout(&self, timeout: std::time::Duration) -> Option<Done> {
-        self.done.recv_timeout(timeout).ok()
+        let deadline = std::time::Instant::now() + timeout;
+        loop {
+            let done = self.done.recv_deadline(deadline).ok()?;
+            if let Some(d) = self.receive(done) {
+                return Some(d);
+            }
+        }
+    }
+
+    /// A job came out of the channel: its tile is no longer in flight, so a later `want` may
+    /// queue it again. None for a tile nobody wants now.
+    fn receive(&self, done: Done) -> Option<Done> {
+        let key = match &done {
+            Done::Tile(t) => t.key,
+            Done::Error { key: Some(k), .. } => {
+                let _ = self.inner.state.lock().queue.finish(k);
+                return Some(done);
+            }
+            Done::Error { key: None, .. } => return Some(done),
+        };
+        self.inner.state.lock().queue.finish(&key).then_some(done)
+    }
+
+    /// Finished jobs waiting to be received.
+    pub fn has_results(&self) -> bool {
+        !self.done.is_empty()
     }
 
     /// Tiles queued and in flight, for stats.
@@ -176,9 +208,9 @@ fn worker_loop(
                     Ok(tile) => Done::Tile(tile),
                     Err(msg) => Done::Error { key: Some(key), msg },
                 };
-                // Send before finishing, so the key is never neither in flight nor delivered.
+                // The key stays in flight until the main thread receives the result, so a
+                // wanted list sent meanwhile does not queue it again.
                 let _ = tx.send(result);
-                let _ = inner.state.lock().queue.finish(&key);
                 wake();
             }
         }

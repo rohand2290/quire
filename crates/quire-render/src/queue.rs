@@ -4,17 +4,21 @@ use std::collections::HashSet;
 
 use quire_core::TileKey;
 
-/// Wanted tiles, most important first, plus the ones a worker is rendering right now.
+/// Wanted tiles, most important first, plus the ones taken but not yet received by the main
+/// thread: being rendered, or finished and waiting in the results channel.
 #[derive(Default, Debug)]
 pub struct Queue {
     wanted: Vec<TileKey>,
     in_flight: HashSet<TileKey>,
+    /// Every tile of the last wanted list, in flight or not.
+    current: HashSet<TileKey>,
 }
 
 impl Queue {
     /// Replace the wanted list. Tiles already being rendered are not queued again, and
     /// tiles no longer listed are dropped (cancelled) unless already in flight.
     pub fn want(&mut self, tiles: Vec<TileKey>) {
+        self.current = tiles.iter().copied().collect();
         let mut seen = HashSet::with_capacity(tiles.len());
         self.wanted = tiles.into_iter().filter(|k| !self.in_flight.contains(k) && seen.insert(*k)).collect();
     }
@@ -32,7 +36,7 @@ impl Queue {
     /// The main thread received `key` from a worker. Returns whether it is still wanted.
     pub fn finish(&mut self, key: &TileKey) -> bool {
         self.in_flight.remove(key);
-        true
+        self.current.contains(key)
     }
 
     pub fn pending(&self) -> usize {

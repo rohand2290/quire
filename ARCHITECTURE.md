@@ -99,9 +99,11 @@ Pages are drawn from **tiles**: fixed-size bitmaps of part of a page at one scal
    refilled every frame, so tiles that scrolled off screen are dropped before they are
    rendered.
 3. Worker threads (`scheduler.rs`) render tiles with PDFKit through `quire-pdf` and send
-   back pixel buffers.
+   back pixel buffers. A tile counts as in flight until the main thread receives it, so a
+   tile that is finished but not yet uploaded is never queued twice.
 4. The main thread uploads finished tiles to GPU textures and stores them in the LRU
-   cache (`cache.rs`), which evicts by a byte budget.
+   cache (`cache.rs`), which evicts by a byte budget. Finished tiles that the latest wanted
+   list no longer names (a scale zoomed past) are dropped instead of uploaded.
 5. `compose.rs` builds the draw list: page backgrounds, then placeholders (the page
    thumbnail, or the nearest scale already cached), then the sharp tiles. So a page is never
    blank while you scroll or zoom; it gets sharper as tiles arrive.
