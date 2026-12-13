@@ -471,6 +471,7 @@ impl CanvasView {
                 }
                 Effect::OpenDocument(path) => crate::app::open_path_from(path, self),
                 Effect::SourceConfig => crate::config::reload(),
+                Effect::ReloadDoc(_) => {}
                 Effect::FindTextBounds { doc, pages } => {
                     let bounds = self.text_bounds(&pages);
                     self.send(Event::TextBounds { doc, bounds });

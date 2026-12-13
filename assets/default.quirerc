@@ -48,6 +48,7 @@ map <C-n>       toggle_statusbar
 map <C-r>       recolor
 map d           toggle_page_mode
 map r           rotate
+map R           reload
 map <F11>       fullscreen
 
 # Input and files

@@ -33,6 +33,7 @@ pub static COMMANDS: &[(&str, CommandFn, &str)] = &[
     ("peek", cmd_peek, "label the references on screen; type a label to preview its target"),
     ("quit", cmd_quit, "quit"),
     ("recolor", cmd_recolor, "toggle page recoloring"),
+    ("reload", cmd_reload, "read the document's file again"),
     ("rotate", cmd_rotate, "rotate pages 90 degrees clockwise"),
     ("scroll", cmd_scroll, "scroll <down|up|left|right|half-down|half-up|full-down|full-up|page-top|page-bottom>"),
     ("search", cmd_search, "search forward|backward: next or previous match"),
@@ -381,6 +382,10 @@ fn cmd_map(app: &mut App, args: &[String], _count: Option<u32>) -> Out {
 
 fn cmd_unmap(app: &mut App, args: &[String], _count: Option<u32>) -> Out {
     config_line(app, "unmap", args)
+}
+
+fn cmd_reload(_app: &mut App, _args: &[String], _count: Option<u32>) -> Out {
+    Ok(vec![])
 }
 
 fn cmd_source(_app: &mut App, _args: &[String], _count: Option<u32>) -> Out {

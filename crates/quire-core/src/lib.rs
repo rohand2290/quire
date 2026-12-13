@@ -411,6 +411,8 @@ pub enum Effect {
     CloseDoc(DocId),
     /// Read the rc file again (`:source`).
     SourceConfig,
+    /// Read this document's file again and answer with `Event::DocReloaded`.
+    ReloadDoc(DocId),
     ToggleFullscreen,
     Quit,
 }

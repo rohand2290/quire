@@ -61,3 +61,25 @@ fn a_reload_of_another_document_changes_nothing() {
     assert_eq!(app.focused_view().unwrap().doc, 0);
     assert_eq!(shown_page(&app), 5);
 }
+
+#[test]
+fn shift_r_asks_the_shell_to_reload_the_focused_document() {
+    let mut app = app();
+    let fx = keys(&mut app, "R");
+    assert!(fx.contains(&Effect::ReloadDoc(0)), "{fx:?}");
+}
+
+#[test]
+fn reload_is_a_command_too() {
+    let mut app = app();
+    let fx = keys(&mut app, ":reload<CR>");
+    assert!(fx.contains(&Effect::ReloadDoc(0)), "{fx:?}");
+}
+
+#[test]
+fn reload_with_no_document_says_so() {
+    let mut app = App::with_config(config(""));
+    let fx = keys(&mut app, "R");
+    assert!(!fx.iter().any(|e| matches!(e, Effect::ReloadDoc(_))), "{fx:?}");
+    assert!(app.notification().is_some_and(|(t, err)| err && t.contains("no document")), "{:?}", app.notification());
+}
