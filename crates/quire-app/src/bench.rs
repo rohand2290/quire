@@ -142,14 +142,19 @@ const DEFAULT_ZOOM_AMP: f64 = 3.0;
 /// Peak zoom of the zoom bench, as a multiple of the starting zoom, from `QUIRE_BENCH_ZOOM`.
 /// Unset, unparsable, non-finite or below 1 gives the default.
 fn zoom_amp(raw: Option<&str>) -> f64 {
-    let _ = raw;
-    todo!()
+    let Some(raw) = raw else { return DEFAULT_ZOOM_AMP };
+    match raw.parse::<f64>() {
+        Ok(amp) if amp.is_finite() && amp >= 1.0 => amp,
+        _ => {
+            log::warn!("QUIRE_BENCH_ZOOM={raw}: expected a number of at least 1, using {DEFAULT_ZOOM_AMP}");
+            DEFAULT_ZOOM_AMP
+        }
+    }
 }
 
 /// Zoom target at `t` seconds into the run: from 1 up to `amp` and back with a 4 s period.
 fn zoom_target(amp: f64, t: f64) -> f64 {
-    let _ = (amp, t);
-    todo!()
+    1.0 + (amp - 1.0) / 2.0 * (1.0 - (std::f64::consts::TAU * t / 4.0).cos())
 }
 
 #[cfg(test)]
