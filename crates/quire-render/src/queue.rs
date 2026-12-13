@@ -29,9 +29,10 @@ impl Queue {
         Some(k)
     }
 
-    /// A worker finished (or failed) `key`.
-    pub fn finish(&mut self, key: &TileKey) {
+    /// The main thread received `key` from a worker. Returns whether it is still wanted.
+    pub fn finish(&mut self, key: &TileKey) -> bool {
         self.in_flight.remove(key);
+        true
     }
 
     pub fn pending(&self) -> usize {
@@ -84,6 +85,29 @@ mod tests {
         q.finish(&t);
         assert_eq!(q.take(), None);
         assert_eq!(q.in_flight(), 0);
+    }
+
+    #[test]
+    fn finishing_reports_whether_the_tile_is_still_wanted() {
+        let mut q = Queue::default();
+        q.want(vec![k(1), k(2)]);
+        let (a, b) = (q.take().unwrap(), q.take().unwrap());
+        q.want(vec![k(2), k(3)]); // the view moved on from k(1)
+        assert!(!q.finish(&a), "k(1) is no longer wanted");
+        assert!(q.finish(&b), "k(2) is still wanted");
+    }
+
+    #[test]
+    fn a_tile_in_flight_is_not_queued_again_by_later_lists() {
+        let mut q = Queue::default();
+        q.want(vec![k(1)]);
+        let t = q.take().unwrap();
+        // Rendered, but not received yet: every new wanted list still names it.
+        for _ in 0..3 {
+            q.want(vec![k(1)]);
+            assert_eq!(q.take(), None);
+        }
+        assert!(q.finish(&t));
     }
 
     #[test]

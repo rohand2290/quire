@@ -105,6 +105,16 @@ impl Scheduler {
         self.inner.work.notify_all();
     }
 
+    /// The next finished job, if one is waiting.
+    pub fn try_recv(&self) -> Option<Done> {
+        self.done.try_recv().ok()
+    }
+
+    /// The next finished job, waiting up to `timeout` for one.
+    pub fn recv_timeout(&self, timeout: std::time::Duration) -> Option<Done> {
+        self.done.recv_timeout(timeout).ok()
+    }
+
     /// Tiles queued and in flight, for stats.
     pub fn backlog(&self) -> (usize, usize) {
         let st = self.inner.state.lock();
@@ -168,7 +178,7 @@ fn worker_loop(
                 };
                 // Send before finishing, so the key is never neither in flight nor delivered.
                 let _ = tx.send(result);
-                inner.state.lock().queue.finish(&key);
+                let _ = inner.state.lock().queue.finish(&key);
                 wake();
             }
         }

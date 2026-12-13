@@ -60,7 +60,7 @@ fn k(doc: DocId, page: u32) -> TileKey {
 }
 
 fn collect(s: &Scheduler, n: usize) -> Vec<Done> {
-    (0..n).map(|_| s.done.recv_timeout(Duration::from_secs(5)).expect("result within 5 s")).collect()
+    (0..n).map(|_| s.recv_timeout(Duration::from_secs(5)).expect("result within 5 s")).collect()
 }
 
 #[test]
@@ -94,7 +94,7 @@ fn renders_wanted_tiles_exactly_once_and_returns_pixels() {
     got.sort_by_key(|k| k.page);
     assert_eq!(got, keys);
     std::thread::sleep(Duration::from_millis(50));
-    assert!(s.done.try_recv().is_err(), "no extra results");
+    assert!(s.try_recv().is_none(), "no extra results");
     let renders = log.lock().iter().filter(|c| matches!(c, Call::Render(_))).count();
     assert_eq!(renders, 20, "no duplicate work");
 }
@@ -123,9 +123,10 @@ fn replacing_the_wanted_set_cancels_queued_tiles() {
     s.want((0..10).map(|p| k(1, p)).collect());
     std::thread::sleep(Duration::from_millis(10)); // the worker is busy with page 0
     s.want(vec![k(1, 42)]);
-    let done = collect(&s, 2);
+    // Page 0 was already being rendered; it is dropped on receipt, as nobody wants it now.
+    let done = collect(&s, 1);
     std::thread::sleep(Duration::from_millis(100));
-    assert!(s.done.try_recv().is_err());
+    assert!(s.try_recv().is_none());
     let pages: Vec<_> = done
         .iter()
         .filter_map(|d| match d {
@@ -133,7 +134,7 @@ fn replacing_the_wanted_set_cancels_queued_tiles() {
             _ => None,
         })
         .collect();
-    assert_eq!(pages, vec![0, 42]);
+    assert_eq!(pages, vec![42]);
     assert_eq!(log.lock().iter().filter(|c| matches!(c, Call::Render(_))).count(), 2);
 }
 
@@ -171,4 +172,53 @@ fn wake_is_called_after_each_result() {
     collect(&s, 2);
     std::thread::sleep(Duration::from_millis(20));
     assert!(*count.lock() >= 2);
+}
+
+/// Wait until the fake has rendered `n` tiles, then a little longer so the result is sent.
+fn wait_for_renders(log: &Mutex<Vec<Call>>, n: usize) {
+    let start = std::time::Instant::now();
+    while log.lock().iter().filter(|c| matches!(c, Call::Render(_))).count() < n {
+        assert!(start.elapsed() < Duration::from_secs(5), "{n} renders within 5 s");
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    std::thread::sleep(Duration::from_millis(20));
+}
+
+#[test]
+fn a_finished_tile_is_not_rendered_again_before_the_main_thread_receives_it() {
+    // A pinch re-sends the wanted list every frame, while finished tiles wait for upload.
+    let (s, log) = scheduler(2, 0);
+    s.open(1, "/tmp/a.pdf".into());
+    s.want(vec![k(1, 0)]);
+    wait_for_renders(&log, 1);
+    for _ in 0..5 {
+        s.want(vec![k(1, 0)]);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    std::thread::sleep(Duration::from_millis(50));
+    let renders = log.lock().iter().filter(|c| matches!(c, Call::Render(_))).count();
+    assert_eq!(renders, 1, "rendered once, however often it is asked for");
+    assert_eq!(s.backlog(), (0, 1), "an unreceived tile still counts as in flight");
+    assert!(matches!(s.try_recv(), Some(Done::Tile(t)) if t.key == k(1, 0)));
+    assert!(s.try_recv().is_none(), "one copy only");
+    assert_eq!(s.backlog(), (0, 0));
+}
+
+#[test]
+fn finished_tiles_no_longer_wanted_are_dropped_on_receipt() {
+    let (s, log) = scheduler(1, 0);
+    s.open(1, "/tmp/a.pdf".into());
+    s.want(vec![k(1, 0), k(1, 1)]);
+    wait_for_renders(&log, 2);
+    s.want(vec![k(1, 1), k(1, 2)]); // zoomed on: page 0 is not wanted any more
+    let got: Vec<_> = collect(&s, 2)
+        .into_iter()
+        .map(|d| match d {
+            Done::Tile(t) => t.key.page,
+            Done::Error { msg, .. } => panic!("{msg}"),
+        })
+        .collect();
+    assert_eq!(got, vec![1, 2]);
+    assert!(s.try_recv().is_none());
+    assert_eq!(s.backlog(), (0, 0));
 }
