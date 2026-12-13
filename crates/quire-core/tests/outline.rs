@@ -109,7 +109,7 @@ fn the_picker_is_drawn_as_an_input_line_and_rows() {
     let app = opened();
     let t: Vec<String> = texts(&app).into_iter().map(|x| x.0).collect();
     assert!(t.iter().any(|x| x.starts_with("Outline")), "{t:?}");
-    assert!(t.iter().any(|x| x.contains("Data collection")), "{t:?}");
+    assert!(t.iter().any(|x| x.contains("Method")), "{t:?}");
 }
 
 fn selected(app: &App) -> usize {

@@ -431,7 +431,7 @@ impl App {
             }
             return;
         }
-        if self.picker.is_some() {
+        if self.picker.as_ref().is_some_and(|p| !p.navigating()) {
             self.picker_key(k, fx);
             return;
         }
@@ -455,12 +455,12 @@ impl App {
             self.awaiting = Some(crate::nav::Await::Highlight);
             return;
         }
-        let looked = self.matcher.feed(self.config.keymap(quire_input::Mode::Normal), k);
+        let looked = self.matcher.feed(self.config.keymap(self.key_mode()), k);
         self.pending_deadline = None;
         match looked {
             Lookup::Fire { binding, count } => {
                 // With the ruler on, the line-scrolling keys step through lines instead.
-                if self.ruler.is_some() && binding.command == "scroll" {
+                if self.ruler.is_some() && self.picker.is_none() && binding.command == "scroll" {
                     let n = count.unwrap_or(1).min(10_000) as i64;
                     match binding.args.first().map(String::as_str) {
                         Some("down") => return fx.extend(self.ruler_step(n)),
@@ -485,6 +485,15 @@ impl App {
         }
     }
 
+    /// The keymap keys go through: the outline's while it is open, else normal.
+    fn key_mode(&self) -> quire_input::Mode {
+        if self.picker.as_ref().is_some_and(|p| p.navigating()) {
+            quire_input::Mode::Index
+        } else {
+            quire_input::Mode::Normal
+        }
+    }
+
     /// Time passed. Returns whether anything changed.
     fn tick(&mut self, t: Instant, fx: &mut Vec<Effect>) -> bool {
         self.now = Some(t);
@@ -492,8 +501,7 @@ impl App {
         if self.pending_deadline.is_some_and(|d| t >= d) {
             self.pending_deadline = None;
             changed = true;
-            if let Some(Lookup::Fire { binding, count }) =
-                self.matcher.timeout(self.config.keymap(quire_input::Mode::Normal))
+            if let Some(Lookup::Fire { binding, count }) = self.matcher.timeout(self.config.keymap(self.key_mode()))
                 && let Err(e) = self.run(&binding.command, &binding.args, count, fx)
             {
                 self.notify_error(e, fx);

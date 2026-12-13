@@ -86,7 +86,7 @@ impl App {
                 } else {
                     PickAction::Open { path: b.path, at: Some(b.pos) }
                 };
-                PickItem { text: b.name, detail, action }
+                PickItem { text: b.name, detail, action, depth: 0 }
             })
             .collect();
         self.open_picker(Picker::new("Bookmarks", items));
@@ -103,6 +103,7 @@ impl App {
                 text: Self::file_name(&p),
                 detail: self.short_dir(&p),
                 action: PickAction::Open { path: p, at: None },
+                depth: 0,
             })
             .collect();
         if items.is_empty() {

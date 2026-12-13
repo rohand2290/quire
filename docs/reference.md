@@ -23,7 +23,7 @@ A count before a key repeats it, or for `G` picks the page.
 | `v`, then `h<letter>` | Select lines from the ruler (`j` `k` extend), save them as a highlight in that letter's color |
 | `v`, then `y`; Cmd-C | Select lines from the ruler, copy their text to the clipboard |
 | `Ctrl-w v`, `Ctrl-w w`, `Ctrl-w o` | Split this document, switch panes, keep only this pane |
-| `Tab` | Outline |
+| `Tab` | Outline, folded to the section you are reading (keys below) |
 | `H` `L` | Top / bottom of the current page |
 | `+` `-` `=` | Zoom in / out (`zoom-step` %) / 100 % |
 | `a` `s` `zw` | Fit page / fit width / fit text width |
@@ -45,6 +45,18 @@ A count before a key repeats it, or for `G` picks the page.
 In the inputbar: `Tab` / `Shift-Tab` complete, `Left` `Right` `Home` `End` `Ctrl-a` `Ctrl-e`
 move, `Backspace` `Ctrl-w` `Ctrl-u` delete, `Enter` runs, `Esc` cancels.
 
+In the outline (the `[index]` keymap, so `map [index] …` changes these):
+
+| Keys | Action |
+| --- | --- |
+| `j` `k`, `Down` `Up`, `Ctrl-n` `Ctrl-p` | Next / previous entry, with a count |
+| `l` `h`, `Right` `Left` | Unfold / fold; `h` on an entry with nothing open goes to its parent |
+| `L` `H` | Unfold / fold everything |
+| `gg` `G` | First / last entry |
+| `Enter`, `Space` | Go to the entry (a jump, so `Ctrl-o` comes back) |
+| `/` | Search the whole outline as you type; `Backspace` on an empty search comes back |
+| `Tab`, `q`, `Esc` | Close |
+
 ## Commands
 
 Typed after `:`, and usable as the target of any `map` line.
@@ -64,6 +76,7 @@ Typed after `:`, and usable as the target of any `map` line.
 | `jumplist backward\|forward` | Walk the jump list |
 | `map [mode] <keys> <command> [args]`, `unmap [mode] <keys>` | Change bindings for this session |
 | `mark_add`, `mark_evaluate` | Set / go to the mark named by the next key |
+| `outline down\|up\|expand\|collapse\|expand-all\|collapse-all\|top\|bottom\|select\|search\|close` | Act in the open outline |
 | `navigate next\|previous` | Next / previous page |
 | `open <path>` | Open a PDF in a new window (`~` expands) |
 | `only` | Close the other pane |

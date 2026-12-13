@@ -1,5 +1,8 @@
-//! A fuzzy picker over a list: the outline now, bookmarks and files later. Typing filters,
-//! Up/Down (Tab, Ctrl-n, Ctrl-p) select, Enter acts, Esc closes.
+//! A fuzzy picker over a list: the outline, bookmarks and files. Typing filters, Up/Down
+//! (Tab, Ctrl-n, Ctrl-p) select, Enter acts, Esc closes.
+//!
+//! The outline is also a tree: until `/` starts a search, its keys go through the `[index]`
+//! keymap to the `outline` command, which moves, folds and unfolds.
 
 use quire_input::{Key, KeyPress};
 
@@ -23,6 +26,8 @@ pub struct PickItem {
     /// Shown at the right: a page number, a path.
     pub detail: String,
     pub action: PickAction,
+    /// Nesting depth in a tree (the outline); 0 elsewhere.
+    pub depth: usize,
 }
 
 #[derive(Clone, Debug)]
@@ -33,6 +38,16 @@ pub struct Picker {
     /// Indexes into `items` that match `query`, best first.
     pub shown: Vec<usize>,
     pub selected: usize,
+    /// The tree state, for the outline.
+    pub tree: Option<Tree>,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct Tree {
+    /// Items whose children are hidden.
+    pub folded: std::collections::HashSet<usize>,
+    /// `/` was pressed: keys type into the query instead of going through the keymap.
+    pub searching: bool,
 }
 
 /// Score `text` against `query` as a case-insensitive subsequence; None when it does not
@@ -58,12 +73,132 @@ pub fn fuzzy(query: &str, text: &str) -> Option<i32> {
 
 impl Picker {
     pub fn new(title: &str, items: Vec<PickItem>) -> Self {
-        let mut p = Self { title: title.into(), items, query: String::new(), shown: vec![], selected: 0 };
+        let mut p = Self { title: title.into(), items, query: String::new(), shown: vec![], selected: 0, tree: None };
         p.filter();
         p
     }
 
+    /// A tree picker, folded to the top level except the path to item `current`, which is
+    /// unfolded and selected.
+    pub fn tree(title: &str, items: Vec<PickItem>, current: Option<usize>) -> Self {
+        let mut p = Self::new(title, items);
+        let mut folded: std::collections::HashSet<usize> = (0..p.items.len()).filter(|&k| p.has_children(k)).collect();
+        let mut at = current;
+        while let Some(k) = at {
+            folded.remove(&k);
+            at = p.parent(k);
+        }
+        p.tree = Some(Tree { folded, searching: false });
+        p.filter();
+        if let Some(c) = current {
+            p.select_item(c);
+        }
+        p
+    }
+
+    /// Whether keys go through the `[index]` keymap rather than into the query.
+    pub fn navigating(&self) -> bool {
+        self.tree.as_ref().is_some_and(|t| !t.searching)
+    }
+
+    fn has_children(&self, k: usize) -> bool {
+        self.items.get(k + 1).is_some_and(|n| n.depth > self.items[k].depth)
+    }
+
+    fn parent(&self, k: usize) -> Option<usize> {
+        let d = self.items[k].depth;
+        (0..k).rev().find(|&j| self.items[j].depth < d)
+    }
+
+    fn visible(&self, k: usize, folded: &std::collections::HashSet<usize>) -> bool {
+        let mut at = self.parent(k);
+        while let Some(j) = at {
+            if folded.contains(&j) {
+                return false;
+            }
+            at = self.parent(j);
+        }
+        true
+    }
+
+    /// The item under the selection.
+    fn current(&self) -> Option<usize> {
+        self.shown.get(self.selected).copied()
+    }
+
+    /// Select item `k` if it is shown.
+    fn select_item(&mut self, k: usize) {
+        if let Some(pos) = self.shown.iter().position(|&s| s == k) {
+            self.selected = pos;
+        }
+    }
+
+    /// One `outline <action>` step.
+    pub fn tree_action(&mut self, action: &str, count: u32) -> Result<(), String> {
+        let n = self.shown.len().max(1);
+        let steps = count as usize % n;
+        let moved = match action {
+            "down" => Some((self.selected + steps) % n),
+            "up" => Some((self.selected + n - steps) % n),
+            "top" => Some(0),
+            "bottom" => Some(n - 1),
+            _ => None,
+        };
+        if let Some(m) = moved {
+            self.selected = m;
+            return Ok(());
+        }
+        let cur = self.current();
+        let Some(tree) = &mut self.tree else { return Err("not a tree".into()) };
+        if action == "search" {
+            tree.searching = true;
+            return Ok(());
+        }
+        let mut folded = tree.folded.clone();
+        let mut keep = cur;
+        match action {
+            "expand-all" => folded.clear(),
+            "collapse-all" => {
+                folded = (0..self.items.len()).filter(|&k| self.has_children(k)).collect();
+                // The selection moves to its top-level entry.
+                while let Some(p) = keep.and_then(|k| self.parent(k)) {
+                    keep = Some(p);
+                }
+            }
+            "expand" => {
+                if let Some(k) = cur {
+                    folded.remove(&k);
+                }
+            }
+            "collapse" => {
+                let Some(k) = cur else { return Ok(()) };
+                if self.has_children(k) && !folded.contains(&k) {
+                    folded.insert(k);
+                } else if let Some(p) = self.parent(k) {
+                    self.select_item(p);
+                    return Ok(());
+                }
+            }
+            other => return Err(format!("outline: bad argument {other:?}")),
+        }
+        if let Some(t) = &mut self.tree {
+            t.folded = folded;
+        }
+        self.filter();
+        if let Some(k) = keep {
+            self.select_item(k);
+        }
+        Ok(())
+    }
+
     fn filter(&mut self) {
+        if let Some(t) = &self.tree
+            && self.query.is_empty()
+        {
+            self.shown = (0..self.items.len()).filter(|&k| self.visible(k, &t.folded)).collect();
+            self.selected = 0;
+            return;
+        }
         let mut scored: Vec<(i32, usize)> = self
             .items
             .iter()
@@ -114,7 +249,11 @@ impl App {
             Key::Char('n') if m.ctrl => p.selected = (p.selected + 1) % n,
             Key::Backspace => {
                 if p.query.pop().is_none() {
-                    self.picker = None;
+                    match &mut p.tree {
+                        // An empty search goes back to the outline's keys.
+                        Some(t) => t.searching = false,
+                        None => self.picker = None,
+                    }
                 } else {
                     p.filter();
                 }
@@ -165,7 +304,37 @@ impl App {
             self.doc(doc).map(|d| d.pages.iter().map(|p| p.label.clone()).collect()).unwrap_or_default();
         let mut rows = Vec::new();
         flatten(items, 0, &labels, self.config.bool("use-page-labels"), &mut rows);
-        self.open_picker(Picker::new("Outline", rows));
+        // The section being read: the last entry that starts at or above the top of the view.
+        let top = self.views[i].scroll.1 + 0.5;
+        let current = rows.iter().enumerate().fold(None, |best: Option<(usize, f64)>, (k, r)| {
+            let PickAction::Goto { page, y } = r.action else { return best };
+            let at = self.page_rect_to_doc(i, page, crate::RectF { x: 0.0, y, w: 0.0, h: 0.0 })[1];
+            match best {
+                Some((_, b)) if at < b => best,
+                _ if at <= top => Some((k, at)),
+                _ => best,
+            }
+        });
+        self.open_picker(Picker::tree("Outline", rows, current.map(|c| c.0)));
+    }
+
+    /// `outline <action>`: move, fold or unfold in the open outline, go to its entry, start a
+    /// search or close it.
+    pub(crate) fn outline_action(&mut self, action: &str, count: Option<u32>) -> Result<Vec<Effect>, String> {
+        let p = self.picker.as_mut().filter(|p| p.tree.is_some()).ok_or("the outline is not open")?;
+        let mut fx = vec![];
+        match action {
+            "close" => self.picker = None,
+            "select" => {
+                let a = p.current().map(|k| p.items[k].action.clone());
+                self.picker = None;
+                if let Some(a) = a {
+                    self.pick(a, &mut fx);
+                }
+            }
+            other => p.tree_action(other, count.unwrap_or(1))?,
+        }
+        Ok(fx)
     }
 
     pub(crate) fn outline_arrived(&mut self, doc: crate::DocId, items: Vec<OutlineItem>, fx: &mut Vec<Effect>) {
@@ -188,6 +357,7 @@ fn flatten(items: &[OutlineItem], depth: usize, labels: &[Option<String>], use_l
                 text: format!("{}{}", "  ".repeat(depth), it.title),
                 detail,
                 action: PickAction::Goto { page, y: it.y },
+                depth,
             });
         }
         flatten(&it.children, depth + 1, labels, use_labels, out);
