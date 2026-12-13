@@ -45,7 +45,8 @@ A count before a key repeats it, or for `G` picks the page.
 In the inputbar: `Tab` / `Shift-Tab` complete, `Left` `Right` `Home` `End` `Ctrl-a` `Ctrl-e`
 move, `Backspace` `Ctrl-w` `Ctrl-u` delete, `Enter` runs, `Esc` cancels.
 
-In the outline (the `[index]` keymap, so `map [index] …` changes these):
+In the outline, ▸ marks an entry with folded sections and ▾ an open one. Its keys are the
+`[index]` keymap, so `map [index] …` changes these:
 
 | Keys | Action |
 | --- | --- |

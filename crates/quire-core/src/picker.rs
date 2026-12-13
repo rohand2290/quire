@@ -216,9 +216,23 @@ impl Picker {
         format!("{}: {}", self.title, self.query)
     }
 
-    /// The rows as drawn.
+    /// The rows as drawn: in the outline's tree, a fold marker before each title (▸ folded,
+    /// ▾ open, two spaces for an entry without sections, so titles line up).
     pub fn drawn_rows(&self) -> Vec<CompletionRow> {
-        self.rows()
+        let Some(t) = self.tree.as_ref().filter(|_| self.query.is_empty()) else { return self.rows() };
+        self.shown
+            .iter()
+            .map(|&k| {
+                let it = &self.items[k];
+                let (indent, title) = it.text.split_at((2 * it.depth).min(it.text.len()));
+                let marker = match (self.has_children(k), t.folded.contains(&k)) {
+                    (false, _) => "  ",
+                    (true, true) => "▸ ",
+                    (true, false) => "▾ ",
+                };
+                (format!("{indent}{marker}{title}"), it.detail.clone())
+            })
+            .collect()
     }
 
     pub fn rows(&self) -> Vec<CompletionRow> {
