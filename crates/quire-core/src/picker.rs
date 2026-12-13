@@ -4,6 +4,8 @@
 //! The outline is also a tree: until `/` starts a search, its keys go through the `[index]`
 //! keymap to the `outline` command, which moves, folds and unfolds.
 
+use std::path::PathBuf;
+
 use quire_input::{Key, KeyPress};
 
 use crate::app::CompletionRow;
@@ -17,6 +19,8 @@ pub enum PickAction {
     Here(crate::Pos),
     /// Open (or switch to) a file, at a spot when one is known.
     Open { path: std::path::PathBuf, at: Option<crate::Pos> },
+    /// A folder in the open picker's path completion: list what is inside.
+    Browse,
 }
 
 #[derive(Clone, Debug)]
@@ -53,6 +57,65 @@ pub struct Browse {
     /// For `~`, and the folder relative paths start from.
     pub home: Option<std::path::PathBuf>,
     pub cwd: Option<std::path::PathBuf>,
+    /// The folder the shell listed last: its path, subfolders and PDFs.
+    listing: Option<(PathBuf, Vec<PathBuf>, Vec<PathBuf>)>,
+    /// The folder asked for last, so each is asked for once.
+    requested: Option<PathBuf>,
+    /// The query up to its last `/`: the path rows complete onto it.
+    base: String,
+    /// Tab put a row into the query; the next Tab moves to another row.
+    cycling: bool,
+}
+
+impl Browse {
+    pub fn new(recent: Vec<PickItem>, home: Option<PathBuf>, cwd: Option<PathBuf>) -> Self {
+        Self { recent, home, cwd, ..Self::default() }
+    }
+
+    /// The query split into the folder part (up to its last `/`) and the name typed so far.
+    /// `~`, `.` and `..` alone are folders.
+    fn split(query: &str) -> (String, &str) {
+        match query.rfind('/') {
+            Some(k) => (query[..=k].to_string(), &query[k + 1..]),
+            None => (format!("{query}/"), ""),
+        }
+    }
+
+    fn folder(&self, base: &str) -> PathBuf {
+        quire_config::expand_path(base, self.cwd.as_deref(), self.home.as_deref())
+    }
+
+    /// The folder to ask the shell for, when the query names one not yet asked for.
+    fn wanted(&self, query: &str) -> Option<PathBuf> {
+        if self.cycling || !is_path(query) {
+            return None;
+        }
+        let dir = self.folder(&Self::split(query).0);
+        (self.requested.as_ref() != Some(&dir)).then_some(dir)
+    }
+
+    /// Subfolders then PDFs of the query's folder whose names start with the typed name.
+    /// Hidden entries only when the name starts with a dot.
+    fn rows(&mut self, query: &str) -> Vec<PickItem> {
+        let (base, name) = Self::split(query);
+        let dir = self.folder(&base);
+        self.base = base;
+        let Some((_, dirs, pdfs)) = self.listing.as_ref().filter(|l| l.0 == dir) else { return vec![] };
+        let name = name.to_lowercase();
+        let matches = |p: &PathBuf| {
+            let n = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            let shown = !n.starts_with('.') || name.starts_with('.');
+            (shown && n.to_lowercase().starts_with(&name)).then_some(n)
+        };
+        let folders =
+            dirs.iter().filter_map(|d| matches(d).map(|n| (format!("{n}/"), PickAction::Browse))).collect::<Vec<_>>();
+        let files = pdfs.iter().filter_map(|f| matches(f).map(|n| (n, PickAction::Open { path: f.clone(), at: None })));
+        folders
+            .into_iter()
+            .chain(files)
+            .map(|(text, action)| PickItem { text, detail: String::new(), action, depth: 0 })
+            .collect()
+    }
 }
 
 /// Whether the open picker's query is a path rather than a file name to match.
@@ -91,8 +154,15 @@ pub fn fuzzy(query: &str, text: &str) -> Option<i32> {
 
 impl Picker {
     pub fn new(title: &str, items: Vec<PickItem>) -> Self {
-        let mut p =
-            Self { title: title.into(), items, query: String::new(), shown: vec![], selected: 0, tree: None, browse: None };
+        let mut p = Self {
+            title: title.into(),
+            items,
+            query: String::new(),
+            shown: vec![],
+            selected: 0,
+            tree: None,
+            browse: None,
+        };
         p.filter();
         p
     }
@@ -211,8 +281,15 @@ impl Picker {
     }
 
     fn filter(&mut self) {
-        if self.browse.is_some() && is_path(&self.query) {
-            todo!()
+        if let Some(b) = &mut self.browse {
+            b.cycling = false;
+            if is_path(&self.query) {
+                self.items = b.rows(&self.query);
+                self.shown = (0..self.items.len()).collect();
+                self.selected = 0;
+                return;
+            }
+            self.items = b.recent.clone();
         }
         if let Some(t) = &self.tree
             && self.query.is_empty()
@@ -269,6 +346,56 @@ impl App {
 
     /// A key while the picker is open.
     pub(crate) fn picker_key(&mut self, k: KeyPress, fx: &mut Vec<Effect>) {
+        if !self.browse_key(k, fx) {
+            self.list_key(k, fx);
+        }
+        let Some(p) = &mut self.picker else { return };
+        let Some(b) = &mut p.browse else { return };
+        if let Some(dir) = b.wanted(&p.query) {
+            b.requested = Some(dir.clone());
+            fx.push(Effect::ListDir { dir });
+        }
+    }
+
+    /// Tab and Enter while the open picker's query is a path. False for any other key.
+    /// Tab puts the selected row into the query, and moves on when pressed again; Enter
+    /// lists a folder, opens a PDF, or opens the typed path when nothing matches.
+    fn browse_key(&mut self, k: KeyPress, fx: &mut Vec<Effect>) -> bool {
+        let Some(p) = self.picker.as_mut().filter(|p| p.browse.is_some() && is_path(&p.query)) else { return false };
+        let n = p.shown.len();
+        let row = p.shown.get(p.selected).map(|&i| p.items[i].clone());
+        let Some(b) = p.browse.as_mut() else { return false };
+        match k.key {
+            Key::Tab if n > 0 => {
+                if b.cycling {
+                    let step = if k.mods.shift { n - 1 } else { 1 };
+                    p.selected = (p.selected + step) % n;
+                }
+                b.cycling = true;
+                p.query = format!("{}{}", b.base, p.items[p.shown[p.selected]].text);
+            }
+            Key::Enter => match row {
+                Some(PickItem { text, action: PickAction::Browse, .. }) => {
+                    p.query = format!("{}{text}", b.base);
+                    p.filter();
+                }
+                Some(PickItem { action, .. }) => {
+                    self.picker = None;
+                    self.pick(action, fx);
+                }
+                None => {
+                    let path = b.folder(&p.query);
+                    self.picker = None;
+                    fx.push(Effect::OpenDocument(path));
+                }
+            },
+            _ => return false,
+        }
+        true
+    }
+
+    /// A key in the list: typing filters, Up/Down select, Enter acts, Esc closes.
+    fn list_key(&mut self, k: KeyPress, fx: &mut Vec<Effect>) {
         let Some(p) = self.picker.as_mut() else { return };
         let n = p.shown.len().max(1);
         let m = k.mods;
@@ -325,7 +452,16 @@ impl App {
                 self.go_pos(i, p);
             }
             PickAction::Open { path, at } => fx.push(Effect::OpenDocumentAt { path, at }),
+            PickAction::Browse => {}
         }
+    }
+
+    /// The shell listed a folder for path completion in the open picker.
+    pub(crate) fn dir_arrived(&mut self, dir: PathBuf, dirs: Vec<PathBuf>, pdfs: Vec<PathBuf>) {
+        let Some(p) = &mut self.picker else { return };
+        let Some(b) = p.browse.as_mut().filter(|b| b.requested.as_ref() == Some(&dir)) else { return };
+        b.listing = Some((dir, dirs, pdfs));
+        p.filter();
     }
 
     /// Tab: the outline, read from the shell on first use.

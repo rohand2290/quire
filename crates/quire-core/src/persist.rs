@@ -111,17 +111,9 @@ impl App {
             return;
         }
         let mut picker = Picker::new("Open", items.clone());
-        picker.browse = Some(Browse {
-            recent: items,
-            home: self.home().map(Path::to_path_buf),
-            cwd: here.as_deref().and_then(Path::parent).map(Path::to_path_buf),
-        });
+        let cwd = here.as_deref().and_then(Path::parent).map(Path::to_path_buf);
+        picker.browse = Some(Browse::new(items, self.home().map(Path::to_path_buf), cwd));
         self.open_picker(picker);
-    }
-
-    /// The shell listed a folder for path completion in the open picker.
-    pub(crate) fn dir_arrived(&mut self, _dir: PathBuf, _dirs: Vec<PathBuf>, _pdfs: Vec<PathBuf>) {
-        todo!()
     }
 
     pub(crate) fn list_files(&self) -> Effect {

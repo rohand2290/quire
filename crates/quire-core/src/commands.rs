@@ -27,8 +27,7 @@ pub static COMMANDS: &[(&str, CommandFn, &str)] = &[
     ("mark_evaluate", cmd_mark_evaluate, "go to the mark named by the next key"),
     ("navigate", cmd_navigate, "navigate <next|previous> page"),
     ("only", cmd_only, "close the other pane"),
-    ("open", cmd_open, "open <path>"),
-    ("open_recent", cmd_open_recent, "pick a recent file or a PDF in this folder"),
+    ("open", cmd_open, "open [path]: without one, pick a recent file, a PDF here, or type a path"),
     (
         "outline",
         cmd_outline,
@@ -323,10 +322,6 @@ fn cmd_bdelete(_app: &mut App, args: &[String], _count: Option<u32>) -> Out {
     Ok(vec![Effect::DeleteBookmark { name: args.join(" ") }])
 }
 
-fn cmd_open_recent(app: &mut App, _args: &[String], _count: Option<u32>) -> Out {
-    Ok(vec![app.list_files()])
-}
-
 fn cmd_split(app: &mut App, args: &[String], _count: Option<u32>) -> Out {
     let path = (!args.is_empty()).then(|| quire_config::expand_path(&args.join(" "), None, app.home()));
     Ok(app.split(path))
@@ -368,7 +363,7 @@ fn cmd_abort(app: &mut App, _args: &[String], _count: Option<u32>) -> Out {
 
 fn cmd_open(app: &mut App, args: &[String], _count: Option<u32>) -> Out {
     if args.is_empty() {
-        return Err("open: missing path".into());
+        return Ok(vec![app.list_files()]);
     }
     let path = quire_config::expand_path(&args.join(" "), None, app.home());
     Ok(vec![Effect::OpenDocument(path)])

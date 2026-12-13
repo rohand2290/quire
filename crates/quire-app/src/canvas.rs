@@ -522,7 +522,10 @@ impl CanvasView {
                     let recent = recent.into_iter().filter(|p| p.is_file()).collect();
                     self.send(Event::Files { recent, folder: dir.map(|d| pdfs_in(&d)).unwrap_or_default() });
                 }
-                Effect::ListDir { .. } => todo!(),
+                Effect::ListDir { dir } => {
+                    let (dirs, pdfs) = dir_entries(&dir);
+                    self.send(Event::Dir { dir, dirs, pdfs });
+                }
                 Effect::OpenSplit(path) => match crate::window::read_pages(&path) {
                     Ok(pages) => {
                         let id = shell::with(|s| s.open_doc(path.clone()));
@@ -862,11 +865,21 @@ fn open_url(url: &str) {
 
 /// The PDFs directly in `dir`, by name.
 fn pdfs_in(dir: &std::path::Path) -> Vec<std::path::PathBuf> {
-    let Ok(entries) = std::fs::read_dir(dir) else { return vec![] };
-    let mut out: Vec<_> = entries
-        .filter_map(|e| e.ok().map(|e| e.path()))
-        .filter(|p| p.extension().is_some_and(|x| x.eq_ignore_ascii_case("pdf")) && p.is_file())
-        .collect();
-    out.sort();
-    out
+    dir_entries(dir).1
+}
+
+/// The subfolders and PDFs in `dir`, each sorted by name. Nothing when it can't be read.
+fn dir_entries(dir: &std::path::Path) -> (Vec<std::path::PathBuf>, Vec<std::path::PathBuf>) {
+    let Ok(entries) = std::fs::read_dir(dir) else { return (vec![], vec![]) };
+    let (mut dirs, mut pdfs) = (vec![], vec![]);
+    for p in entries.filter_map(|e| e.ok().map(|e| e.path())) {
+        if p.is_dir() {
+            dirs.push(p);
+        } else if p.extension().is_some_and(|x| x.eq_ignore_ascii_case("pdf")) && p.is_file() {
+            pdfs.push(p);
+        }
+    }
+    dirs.sort();
+    pdfs.sort();
+    (dirs, pdfs)
 }

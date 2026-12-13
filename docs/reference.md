@@ -34,7 +34,7 @@ A count before a key repeats it, or for `G` picks the page.
 | `Ctrl-n` | Toggle the statusbar |
 | `F11`, `Ctrl-Cmd-F` | Full screen |
 | `:` | Command line |
-| `o` | Pick a recent file or a PDF in this folder |
+| `o` | `:open`: pick a recent file or a PDF in this folder, or type a path to complete |
 | `O` | `:open ` |
 | `Esc` | Clear pending keys and messages |
 | `q` | Quit |
@@ -79,9 +79,8 @@ Typed after `:`, and usable as the target of any `map` line.
 | `mark_add`, `mark_evaluate` | Set / go to the mark named by the next key |
 | `outline down\|up\|expand\|collapse\|expand-all\|collapse-all\|top\|bottom\|select\|search\|close` | Act in the open outline |
 | `navigate next\|previous` | Next / previous page |
-| `open <path>` | Open a PDF in a new window (`~` expands) |
+| `open [path]` | Open a PDF in a new window (`~` expands). Without a path, the open picker: recent files and PDFs in this folder; type a path (`/`, `~` or `.` first) to complete it, Tab to fill in a row |
 | `only` | Close the other pane |
-| `open_recent` | The recent-files picker |
 | `peek` | Reference peek labels |
 | `page <n\|label>` | Go to a page by number or printed label (`:page iv`) |
 | `quit`, `q` | Quit |

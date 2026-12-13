@@ -65,7 +65,7 @@ map <C-w>w      focus_next
 map <C-w>o      only
 map n           search forward
 map N           search backward
-map o           open_recent
+map o           open
 map O           focus_inputbar ":open "
 map <Esc>       abort
 map q           quit
