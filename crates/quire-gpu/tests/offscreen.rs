@@ -225,5 +225,7 @@ fn a_see_through_page_lets_its_paper_through() {
     gpu.draw(&view, (W as f32, H as f32), [0.0; 4], &Scene { tiles: &quads, ..Default::default() });
 
     let rgba = read_back(&gpu, &target);
-    assert_eq!(px(&rgba, 16, 16), [128, 128, 128, 128]);
+    // Half of white is 127.5 in every channel; the GPU may round either way.
+    let got = px(&rgba, 16, 16);
+    assert!(got.iter().all(|&c| c.abs_diff(128) <= 1), "{got:?}");
 }

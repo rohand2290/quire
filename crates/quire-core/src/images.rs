@@ -5,8 +5,14 @@
 use crate::{App, Effect, PageIndex, RectF};
 
 impl App {
+    /// Photos keep their true colors while recoloring with `recolor-images false`, and,
+    /// without recolor, in a see-through window, where they stay solid while paper does not.
     fn keeping_images(&self) -> bool {
-        self.config.bool("recolor") && !self.config.bool("recolor-images")
+        if self.config.bool("recolor") {
+            !self.config.bool("recolor-images")
+        } else {
+            self.config.float("window-opacity") < 1.0
+        }
     }
 
     /// Ask for the image areas of the pages on screen not known or asked for yet.

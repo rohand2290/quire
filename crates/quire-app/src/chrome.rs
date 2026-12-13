@@ -34,19 +34,16 @@ pub fn backdrop(bg: [f32; 4], opacity: f64, blur: i64) -> Backdrop {
     let rgb = [bg[0], bg[1], bg[2]].map(|c| c.clamp(0.0, 1.0) as f64);
     let opacity = opacity.clamp(0.0, 1.0);
     let translucent = opacity < 1.0;
-    let clear = if translucent {
-        [0.0; 4]
-    } else {
-        let [r, g, b] = rgb.map(srgb_to_linear);
-        [r, g, b, 1.0]
-    };
+    // Premultiplied as stored (sRGB), then linear for the sRGB target.
+    let [r, g, b] = rgb.map(|c| srgb_to_linear(c * opacity));
     Backdrop {
         translucent,
-        window: [rgb[0], rgb[1], rgb[2], opacity],
-        clear,
+        // The canvas paints the whole window; a tinted window under it would tint twice.
+        window: if translucent { [0.0; 4] } else { [rgb[0], rgb[1], rgb[2], 1.0] },
+        clear: [r, g, b, opacity],
         blur: if translucent { blur.max(0) } else { 0 },
-        paper: 1.0,
-        titlebar: [0.0; 4],
+        paper: opacity as f32,
+        titlebar: [rgb[0], rgb[1], rgb[2], opacity],
     }
 }
 
@@ -62,6 +59,20 @@ unsafe extern "C" {
     fn CGSSetWindowBackgroundBlurRadius(connection: u32, window: u32, radius: i32) -> i32;
 }
 
+/// Paint the title bar strip `color` (sRGB, straight alpha), or nothing. The strip is the
+/// window buttons' parent view; over a full-size canvas it stays clear so the canvas
+/// isn't tinted twice.
+fn tint_titlebar(window: &objc2_app_kit::NSWindow, color: Option<[f64; 4]>) {
+    use objc2_app_kit::NSWindowButton;
+    let Some(button) = window.standardWindowButton(NSWindowButton::CloseButton) else { return };
+    // SAFETY: read on the main thread, which owns the window's views.
+    let Some(strip) = (unsafe { button.superview() }) else { return };
+    strip.setWantsLayer(true);
+    let Some(layer) = strip.layer() else { return };
+    let cg = color.map(|[r, g, b, a]| objc2_core_graphics::CGColor::new_srgb(r, g, b, a));
+    layer.setBackgroundColor(cg.as_deref());
+}
+
 fn set_blur(window: &objc2_app_kit::NSWindow, radius: i64) {
     let Ok(number) = u32::try_from(window.windowNumber()) else { return };
     let radius = radius.clamp(0, i32::MAX as i64) as i32;
@@ -74,8 +85,13 @@ fn set_blur(window: &objc2_app_kit::NSWindow, radius: i64) {
 
 /// Whether the window button `kind` is hidden, given the button and title bar settings.
 pub fn hides(kind: objc2_app_kit::NSWindowButton, buttons: bool, titlebar_visible: bool) -> bool {
-    let _ = (kind, buttons, titlebar_visible);
-    todo!()
+    use objc2_app_kit::NSWindowButton as B;
+    match kind {
+        // The file's icon belongs to the title, and goes with it.
+        B::DocumentIconButton => !titlebar_visible,
+        B::CloseButton | B::MiniaturizeButton | B::ZoomButton => !buttons,
+        _ => false,
+    }
 }
 
 /// Paint `window`'s background and title bar from `bg` (sRGB), let the desktop show
@@ -105,18 +121,25 @@ pub fn apply(
         NSWindowTitleVisibility::Hidden
     });
     // Hidden buttons leave their shortcuts (Cmd-W, Cmd-M) and the Window menu working.
-    for kind in [NSWindowButton::CloseButton, NSWindowButton::MiniaturizeButton, NSWindowButton::ZoomButton] {
+    for kind in [
+        NSWindowButton::CloseButton,
+        NSWindowButton::MiniaturizeButton,
+        NSWindowButton::ZoomButton,
+        NSWindowButton::DocumentIconButton,
+    ] {
         if let Some(b) = window.standardWindowButton(kind) {
-            b.setHidden(!buttons);
+            b.setHidden(hides(kind, buttons, titlebar_visible));
         }
     }
     let (_, dark) = titlebar(bg);
     window.setTitlebarAppearsTransparent(true);
-    // A translucent canvas clears to nothing, so this color, at the opacity, tints the
-    // whole window: the title bar and the canvas alike.
+    // A translucent window's own background is clear: the canvas paints itself at the
+    // opacity, and a shown title bar strip is tinted to match.
     let [r, g, b, a] = backdrop.window;
     window.setOpaque(!backdrop.translucent);
     window.setBackgroundColor(Some(&NSColor::colorWithSRGBRed_green_blue_alpha(r, g, b, a)));
+    let strip = (backdrop.translucent && titlebar_visible).then_some(backdrop.titlebar);
+    tint_titlebar(window, strip);
     set_blur(window, backdrop.blur);
     // SAFETY: AppKit's appearance name constants.
     let name = unsafe { if dark { NSAppearanceNameDarkAqua } else { NSAppearanceNameAqua } };

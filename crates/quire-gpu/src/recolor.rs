@@ -40,8 +40,7 @@ pub struct RecolorUniforms {
 impl RecolorUniforms {
     /// These settings with paper drawn `alpha` opaque, for a see-through window.
     pub fn with_paper_alpha(self, alpha: f32) -> Self {
-        let _ = alpha;
-        todo!()
+        Self { paper_alpha: alpha.clamp(0.0, 1.0), ..self }
     }
 }
 
@@ -114,8 +113,19 @@ impl Recolor {
     /// One pixel as the shader writes it with paper `paper_alpha` opaque: linear RGB,
     /// premultiplied in sRGB, and alpha.
     pub fn shade(&self, c: [f32; 3], paper_alpha: f32) -> [f32; 4] {
-        let _ = (c, paper_alpha);
-        todo!()
+        let a = mix(1.0, paper_alpha, self.paperness(c));
+        let rgb = self.apply(c).map(|v| srgb_to_linear(linear_to_srgb(v) * a));
+        [rgb[0], rgb[1], rgb[2], a]
+    }
+
+    /// How much a pixel is paper rather than ink, 0-1: the lightness recoloring maps from.
+    fn paperness(&self, c: [f32; 3]) -> f32 {
+        let lum = (0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]).clamp(0.0, 1.0);
+        match self.mode {
+            Mode::Off => lum,
+            Mode::Plain => lum.powf(self.gamma),
+            Mode::KeepHue => to_oklab(c)[0].clamp(0.0, 1.0).powf(self.gamma),
+        }
     }
 
     pub fn uniforms(&self) -> RecolorUniforms {

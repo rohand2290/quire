@@ -692,11 +692,12 @@ impl CanvasView {
         };
         let view = surface_tex.texture.create_view(&Default::default());
         let rc = recolor_settings(&st.app.config);
-        gpu.set_recolor(&rc.uniforms());
+        // Paper is as see-through as the window; ink and photos stay solid.
+        gpu.set_recolor(&rc.uniforms().with_paper_alpha(bd.paper));
         // Blank page backgrounds are paper: recolored paper when recoloring.
         let paper = match rc.mode {
-            Mode::Off => [1.0, 1.0, 1.0, 1.0],
-            _ => [rc.light[0], rc.light[1], rc.light[2], 1.0],
+            Mode::Off => [1.0, 1.0, 1.0, bd.paper],
+            _ => [rc.light[0], rc.light[1], rc.light[2], bd.paper],
         };
         let (over, text) = self.ui(&mut st, &frame, &gpu);
         let text_quads: Vec<TextQuad> =

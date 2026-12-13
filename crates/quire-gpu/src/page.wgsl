@@ -11,8 +11,8 @@ struct Recolor {
     light_lab: vec4<f32>,
     mode: u32,
     gamma: f32,
+    paper_alpha: f32,
     pad0: u32,
-    pad1: u32,
 };
 @group(1) @binding(0) var<uniform> rc: Recolor;
 
@@ -55,19 +55,36 @@ fn from_oklab(c: vec3<f32>) -> vec3<f32> {
         -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s);
 }
 
+fn to_srgb(c: vec3<f32>) -> vec3<f32> {
+    return select(1.055 * pow(c, vec3<f32>(1.0 / 2.4)) - 0.055, c * 12.92, c <= vec3<f32>(0.0031308));
+}
+
+fn to_linear(c: vec3<f32>) -> vec3<f32> {
+    return select(pow((c + 0.055) / 1.055, vec3<f32>(2.4)), c / 12.92, c <= vec3<f32>(0.04045));
+}
+
+// Paper is drawn `paper_alpha` opaque and ink stays solid, so a see-through window shows
+// through the page. The layer wants color premultiplied as stored (sRGB), so the multiply
+// happens there and the result goes back to linear for the sRGB target.
+fn see_through(c: vec3<f32>, paper: f32) -> vec4<f32> {
+    let a = mix(1.0, rc.paper_alpha, paper);
+    return vec4<f32>(to_linear(to_srgb(c) * a), a);
+}
+
 @fragment
 fn fs_page(in: VsOut) -> @location(0) vec4<f32> {
     // Rgba8UnormSrgb sampling returns linear RGB; the sRGB target re-encodes it.
     let c = textureSample(tile_tex, tile_samp, in.uv).rgb;
+    let lum = clamp(dot(c, vec3<f32>(0.2126, 0.7152, 0.0722)), 0.0, 1.0);
     if (rc.mode == 0u) {
-        return vec4<f32>(c, 1.0);
+        return see_through(c, lum);
     }
     if (rc.mode == 1u) {
-        let l = pow(clamp(dot(c, vec3<f32>(0.2126, 0.7152, 0.0722)), 0.0, 1.0), rc.gamma);
-        return vec4<f32>(mix(rc.dark.rgb, rc.light.rgb, l), 1.0);
+        let l = pow(lum, rc.gamma);
+        return see_through(mix(rc.dark.rgb, rc.light.rgb, l), l);
     }
     var lab = to_oklab(c);
     let t = pow(clamp(lab.x, 0.0, 1.0), rc.gamma);
     lab = vec3<f32>(mix(rc.dark_lab.x, rc.light_lab.x, t), lab.yz + mix(rc.dark_lab.yz, rc.light_lab.yz, t));
-    return vec4<f32>(clamp(from_oklab(lab), vec3<f32>(0.0), vec3<f32>(1.0)), 1.0);
+    return see_through(clamp(from_oklab(lab), vec3<f32>(0.0), vec3<f32>(1.0)), t);
 }

@@ -134,7 +134,7 @@ them yet.
 | `window-title-basename` | bool | `false` | Window title shows the file name only, not the path |
 | `window-buttons-visible` | bool | `true` | Show the close, minimize and zoom buttons |
 | `window-titlebar-visible` | bool | `false` | Show the title bar with the file's path; when off, the page fills the window and the buttons float over it |
-| `window-opacity` | number 0.0..1.0 | `1.0` | Opacity of the window background (the canvas around the pages and the title bar); pages, statusbar and text stay opaque |
+| `window-opacity` | number 0.0..1.0 | `1.0` | Opacity of the backgrounds: the canvas, the title bar and page paper (recolored or not). Text, photos and the statusbar stay solid |
 | `window-blur` | int 0..100 | `0` | Blur radius in points for what shows through the window when `window-opacity` is below 1 |
 | `default-bg` | color | `#1d2021` | Canvas color |
 | `default-fg` | color | `#ebdbb2` | Canvas text color (not used yet) |
