@@ -378,3 +378,39 @@ fn a_pasted_recolor_reverse_video_line_keeps_images_in_true_color() {
     assert!(errors.is_empty(), "{errors:?}");
     assert!(!config.bool("recolor-images"));
 }
+
+#[test]
+fn window_opacity_defaults_to_opaque() {
+    let c = Config::default();
+
+    let opacity = c.float("window-opacity");
+
+    assert_eq!(opacity, 1.0);
+}
+
+#[test]
+fn window_opacity_above_one_is_out_of_range() {
+    let line = w("set window-opacity 1.5");
+
+    let e = parse_words(&line).unwrap_err();
+
+    assert!(e.contains("outside"), "{e}");
+}
+
+#[test]
+fn window_blur_defaults_to_off() {
+    let c = Config::default();
+
+    let blur = c.get("window-blur");
+
+    assert_eq!(blur, Some(&Value::Int(0)));
+}
+
+#[test]
+fn a_negative_window_blur_is_out_of_range() {
+    let line = w("set window-blur -1");
+
+    let e = parse_words(&line).unwrap_err();
+
+    assert!(e.contains("outside"), "{e}");
+}

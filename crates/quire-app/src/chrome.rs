@@ -11,6 +11,26 @@ pub fn titlebar(bg: [f32; 4]) -> ([f64; 3], bool) {
     (rgb, lum < 0.18)
 }
 
+/// How a window shows the desktop behind it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Backdrop {
+    /// The window lets what is behind it show through.
+    pub translucent: bool,
+    /// The window's background: the canvas color (sRGB) at the window's opacity.
+    pub window: [f64; 4],
+    /// What the canvas clears to (linear, premultiplied): the canvas color when opaque,
+    /// nothing when translucent, so the window's background shows through.
+    pub clear: [f64; 4],
+    /// Blur radius for what shows through, in points; 0 while opaque.
+    pub blur: i64,
+}
+
+/// The backdrop for a canvas of sRGB color `bg` at `opacity` (0-1) with `blur` points of blur.
+pub fn backdrop(bg: [f32; 4], opacity: f64, blur: i64) -> Backdrop {
+    let _ = (bg, opacity, blur);
+    todo!()
+}
+
 /// Paint `window`'s title bar `bg` (sRGB), pick the matching look, show or hide the
 /// close, minimize and zoom buttons, and show the title bar or let the canvas fill it.
 pub fn apply(window: &objc2_app_kit::NSWindow, bg: [f32; 4], buttons: bool, titlebar_visible: bool) {
@@ -46,7 +66,9 @@ pub fn apply(window: &objc2_app_kit::NSWindow, bg: [f32; 4], buttons: bool, titl
 
 #[cfg(test)]
 mod tests {
-    use super::titlebar;
+    use super::{backdrop, titlebar};
+
+    const GRUVBOX: [f32; 4] = [0x1d as f32 / 255.0, 0x20 as f32 / 255.0, 0x21 as f32 / 255.0, 1.0];
 
     #[test]
     fn the_title_bar_takes_the_canvas_color() {
@@ -63,5 +85,60 @@ mod tests {
         assert!(titlebar([0.18, 0.2, 0.25, 1.0]).1, "nord");
         assert!(!titlebar([0.99, 0.96, 0.89, 1.0]).1, "solarized light");
         assert!(!titlebar([1.0, 1.0, 1.0, 1.0]).1, "paper");
+    }
+
+    #[test]
+    fn a_window_at_full_opacity_is_not_translucent() {
+        let b = backdrop(GRUVBOX, 1.0, 20);
+
+        let translucent = b.translucent;
+
+        assert!(!translucent);
+    }
+
+    #[test]
+    fn an_opaque_window_clears_the_canvas_to_its_color() {
+        let white = [1.0, 1.0, 1.0, 1.0];
+
+        let b = backdrop(white, 1.0, 0);
+
+        assert_eq!(b.clear, [1.0, 1.0, 1.0, 1.0]);
+    }
+
+    #[test]
+    fn a_translucent_window_clears_the_canvas_to_nothing() {
+        let b = backdrop(GRUVBOX, 0.8, 0);
+
+        let clear = b.clear;
+
+        assert_eq!(clear, [0.0, 0.0, 0.0, 0.0]);
+    }
+
+    #[test]
+    fn a_translucent_window_background_takes_the_canvas_color_at_the_opacity() {
+        let bg = [0.2, 0.4, 0.6, 1.0];
+
+        let b = backdrop(bg, 0.75, 0);
+
+        let want = [0.2f32 as f64, 0.4f32 as f64, 0.6f32 as f64, 0.75];
+        assert_eq!(b.window, want);
+    }
+
+    #[test]
+    fn blur_is_off_while_the_window_is_opaque() {
+        let b = backdrop(GRUVBOX, 1.0, 20);
+
+        let blur = b.blur;
+
+        assert_eq!(blur, 0);
+    }
+
+    #[test]
+    fn a_translucent_window_keeps_the_blur_radius() {
+        let b = backdrop(GRUVBOX, 0.8, 20);
+
+        let blur = b.blur;
+
+        assert_eq!(blur, 20);
     }
 }
