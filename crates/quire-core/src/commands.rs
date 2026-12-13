@@ -384,8 +384,9 @@ fn cmd_unmap(app: &mut App, args: &[String], _count: Option<u32>) -> Out {
     config_line(app, "unmap", args)
 }
 
-fn cmd_reload(_app: &mut App, _args: &[String], _count: Option<u32>) -> Out {
-    Ok(vec![])
+fn cmd_reload(app: &mut App, _args: &[String], _count: Option<u32>) -> Out {
+    let i = app.focused_index().ok_or("no document")?;
+    Ok(vec![Effect::ReloadDoc(app.views[i].doc)])
 }
 
 fn cmd_source(_app: &mut App, _args: &[String], _count: Option<u32>) -> Out {

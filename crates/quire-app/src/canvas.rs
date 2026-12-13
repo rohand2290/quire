@@ -471,7 +471,16 @@ impl CanvasView {
                 }
                 Effect::OpenDocument(path) => crate::app::open_path_from(path, self),
                 Effect::SourceConfig => crate::config::reload(),
-                Effect::ReloadDoc(_) => {}
+                Effect::ReloadDoc(doc) => {
+                    if doc != self.ivars().state.borrow().doc {
+                        self.send(Event::Error("only the window's own document can be reloaded".into()));
+                    } else {
+                        match self.reload_doc() {
+                            Ok(()) => self.send(Event::Message("reloaded".into())),
+                            Err(e) => self.send(Event::Error(format!("reload failed: {e}"))),
+                        }
+                    }
+                }
                 Effect::FindTextBounds { doc, pages } => {
                     let bounds = self.text_bounds(&pages);
                     self.send(Event::TextBounds { doc, bounds });

@@ -29,6 +29,7 @@ A count before a key repeats it, or for `G` picks the page.
 | `a` `s` `zw` | Fit page / fit width / fit text width |
 | `d` | Two-page mode on / off |
 | `r`, `<n>r` | Rotate 90° clockwise, n times |
+| `R` | Reload the PDF now, keeping your place (it also reloads by itself when the file changes) |
 | `Ctrl-r` | Recolor on / off |
 | `Ctrl-n` | Toggle the statusbar |
 | `F11`, `Ctrl-Cmd-F` | Full screen |
@@ -71,6 +72,7 @@ Typed after `:`, and usable as the target of any `map` line.
 | `page <n\|label>` | Go to a page by number or printed label (`:page iv`) |
 | `quit`, `q` | Quit |
 | `recolor` | Recolor on / off |
+| `reload` | Read the document's file again |
 | `rotate` | Rotate 90° clockwise; with a count, that many times |
 | `search forward\|backward` | Next / previous match |
 | `scroll down\|up\|left\|right\|half-down\|half-up\|full-down\|full-up\|page-top\|page-bottom` | Scroll |

@@ -79,6 +79,7 @@ Common keys:
 | `a` `s` `zw` | Fit page / width / text width |
 | `+` `-` `=` | Zoom in / out / 100% |
 | `Ctrl-r` | Recolor (dark mode) |
+| `R` | Reload the PDF |
 | `gr` | Reading ruler |
 | `v` then `y` | Select lines and copy them |
 | `Ctrl-w v` | Split view |
