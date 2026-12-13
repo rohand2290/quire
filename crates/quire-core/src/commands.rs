@@ -29,6 +29,7 @@ pub static COMMANDS: &[(&str, CommandFn, &str)] = &[
     ("only", cmd_only, "close the other pane"),
     ("open", cmd_open, "open <path>"),
     ("open_recent", cmd_open_recent, "pick a recent file or a PDF in this folder"),
+    ("outline", cmd_outline, "outline <down|up|expand|collapse|expand-all|collapse-all|top|bottom|select|search|close>"),
     ("page", cmd_page, "page <n>"),
     ("peek", cmd_peek, "label the references on screen; type a label to preview its target"),
     ("quit", cmd_quit, "quit"),
@@ -297,6 +298,10 @@ fn cmd_toggle_index(app: &mut App, _args: &[String], _count: Option<u32>) -> Out
     let mut fx = vec![];
     app.show_outline(&mut fx);
     Ok(fx)
+}
+
+fn cmd_outline(_app: &mut App, _args: &[String], _count: Option<u32>) -> Out {
+    Ok(vec![])
 }
 
 fn cmd_bmark(app: &mut App, args: &[String], _count: Option<u32>) -> Out {

@@ -1,7 +1,6 @@
 # Built-in defaults for Quire. Every line here can be overridden or unmapped in
 # ~/.config/quire/quirerc. Options take their defaults from the option table; this
-# file only holds key bindings. Bindings for later features (search, marks, hints,
-# index) are added as those features land.
+# file only holds key bindings.
 
 # Scroll
 map j           scroll down
@@ -70,3 +69,25 @@ map o           open_recent
 map O           focus_inputbar ":open "
 map <Esc>       abort
 map q           quit
+
+# The outline (Tab). `/` searches it; Backspace on an empty search comes back here.
+map [index] j           outline down
+map [index] k           outline up
+map [index] <Down>      outline down
+map [index] <Up>        outline up
+map [index] <C-n>       outline down
+map [index] <C-p>       outline up
+map [index] l           outline expand
+map [index] h           outline collapse
+map [index] <Right>     outline expand
+map [index] <Left>      outline collapse
+map [index] L           outline expand-all
+map [index] H           outline collapse-all
+map [index] gg          outline top
+map [index] G           outline bottom
+map [index] <CR>        outline select
+map [index] <Space>     outline select
+map [index] /           outline search
+map [index] <Tab>       outline close
+map [index] q           outline close
+map [index] <Esc>       outline close
