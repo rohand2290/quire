@@ -509,6 +509,7 @@ impl CanvasView {
                         crate::store::with(|s| s.add_highlight(&hash, &h));
                     }
                 }
+                Effect::CopyText(_) => {}
                 Effect::ExportHighlights { path, markdown } => match std::fs::write(&path, markdown) {
                     Ok(()) => self.send(Event::Message(format!("highlights written to {}", path.display()))),
                     Err(e) => self.send(Event::Error(format!("{}: {e}", path.display()))),

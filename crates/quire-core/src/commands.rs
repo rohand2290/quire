@@ -14,6 +14,7 @@ pub static COMMANDS: &[(&str, CommandFn, &str)] = &[
     ("bdelete", cmd_bdelete, "bdelete <name>: remove a bookmark"),
     ("blist", cmd_blist, "list bookmarks"),
     ("bmark", cmd_bmark, "bmark <name>: bookmark this spot"),
+    ("copy", cmd_copy, "copy the selected lines to the clipboard"),
     ("export_highlights", cmd_export_highlights, "write this document's highlights as Markdown"),
     ("focus_inputbar", cmd_focus_inputbar, "focus_inputbar [text]"),
     ("focus_next", cmd_focus_next, "focus the other pane"),
@@ -336,6 +337,10 @@ fn cmd_toggle_ruler(app: &mut App, _args: &[String], _count: Option<u32>) -> Out
 
 fn cmd_export_highlights(app: &mut App, _args: &[String], _count: Option<u32>) -> Out {
     app.export_highlights()
+}
+
+fn cmd_copy(_app: &mut App, _args: &[String], _count: Option<u32>) -> Out {
+    Ok(vec![])
 }
 
 fn cmd_visual(app: &mut App, _args: &[String], _count: Option<u32>) -> Out {

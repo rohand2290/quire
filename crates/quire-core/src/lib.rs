@@ -388,6 +388,8 @@ pub enum Effect {
         page: PageIndex,
     },
     SaveHighlight(Highlight),
+    /// Put this text on the system clipboard.
+    CopyText(String),
     /// Find the raster images on these pages and answer with `Event::Images`.
     FindImages {
         doc: DocId,

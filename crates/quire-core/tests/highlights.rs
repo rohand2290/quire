@@ -149,3 +149,59 @@ fn export_with_no_highlights_says_so() {
     keys(&mut app, ":export_highlights<CR>");
     assert!(app.notification().is_some_and(|(t, _)| t.contains("no highlights")));
 }
+
+fn copied(fx: &[Effect]) -> Vec<&str> {
+    fx.iter()
+        .filter_map(|e| match e {
+            Effect::CopyText(t) => Some(t.as_str()),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn y_copies_the_selected_lines_to_the_clipboard_and_ends_the_selection() {
+    let mut app = selecting();
+    keys(&mut app, "jj");
+    let fx = keys(&mut app, "y");
+    assert_eq!(copied(&fx), vec!["p1 line 0\np1 line 1\np1 line 2"], "{fx:?}");
+    assert!(rects(&app, config("").color("highlight-color")).is_empty(), "selection ended");
+    assert!(app.notification().is_some_and(|(t, err)| !err && t.contains("3 lines")), "{:?}", app.notification());
+}
+
+#[test]
+fn a_copy_across_a_page_break_joins_both_pages() {
+    let mut app = selecting();
+    keys(&mut app, "39j");
+    keys(&mut app, "j");
+    app.handle(lines(1));
+    let fx = keys(&mut app, "y");
+    let text = copied(&fx);
+    assert_eq!(text.len(), 1, "{fx:?}");
+    assert!(text[0].starts_with("p1 line 0\n") && text[0].ends_with("p1 line 39\np2 line 0"), "{text:?}");
+}
+
+#[test]
+fn copy_is_a_command_too() {
+    let mut app = selecting();
+    keys(&mut app, "j");
+    let fx = keys(&mut app, ":copy<CR>");
+    assert_eq!(copied(&fx), vec!["p1 line 0\np1 line 1"], "{fx:?}");
+}
+
+#[test]
+fn copy_with_nothing_selected_says_so() {
+    let mut app = app();
+    let fx = keys(&mut app, "y");
+    assert!(copied(&fx).is_empty(), "{fx:?}");
+    assert!(app.notification().is_some_and(|(t, err)| err && t.contains("nothing selected")), "{:?}", app.notification());
+}
+
+#[test]
+fn selection_clipboard_none_keeps_the_clipboard_alone() {
+    let mut app = app_with("set selection-clipboard none", doc(10));
+    keys(&mut app, "v");
+    app.handle(lines(0));
+    let fx = keys(&mut app, "jy");
+    assert!(copied(&fx).is_empty(), "{fx:?}");
+}

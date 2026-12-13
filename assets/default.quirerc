@@ -58,6 +58,7 @@ map f           follow
 map <Tab>       toggle_index
 map gr          toggle_ruler
 map v           visual
+map y           copy
 map gd          peek
 map <C-w>v      split
 map <C-w>w      focus_next
