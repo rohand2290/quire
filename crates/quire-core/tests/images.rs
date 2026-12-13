@@ -72,3 +72,12 @@ fn recolor_images_true_recolors_them_too() {
     app.handle(images());
     assert!(keep(&app, 0).is_empty());
 }
+
+#[test]
+fn a_see_through_window_keeps_photos_solid_without_recolor() {
+    let mut app = app_with("set window-opacity 0.8", doc(10));
+
+    app.handle(images());
+
+    assert_eq!(keep(&app, 0), vec![PHOTO]);
+}
