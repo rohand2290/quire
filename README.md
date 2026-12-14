@@ -3,7 +3,7 @@
 [![CI](https://github.com/rohand2290/quire/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/rohand2290/quire/actions/workflows/ci.yml)
 ![Platform: macOS 14+](https://img.shields.io/badge/platform-macOS%2014%2B-lightgrey)
 ![Rust 2024](https://img.shields.io/badge/rust-2024%20edition-orange)
-![License: MIT OR Apache-2.0](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue)
+![License: GPL v3 or later](https://img.shields.io/badge/license-GPL--3.0--or--later-blue)
 
 A fast, keyboard-driven PDF reader for macOS, written in Rust. It has the minimal look
 and vim keys of zathura, plus sioyek-style tools for reading papers and problem sets:
@@ -155,5 +155,4 @@ CI also requires 80% line coverage on the platform-independent crates.
 
 ## License
 
-MIT ([LICENSE-MIT](LICENSE-MIT)) or Apache-2.0 ([LICENSE-APACHE](LICENSE-APACHE)), at your
-option.
+GPL version 3 or, at your option, any later version. See [LICENSE](LICENSE).
