@@ -1,4 +1,6 @@
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::{LazyLock, Mutex, MutexGuard, PoisonError};
 
 use objc2::AllocAnyThread;
 use objc2::rc::Retained;
@@ -34,6 +36,18 @@ pub struct TileRect {
     pub h: u32,
 }
 
+/// Passwords that have worked, so every later `open` of the same file (render workers,
+/// search, reload) gets in. In memory only.
+static PASSWORDS: LazyLock<Mutex<HashMap<PathBuf, String>>> = LazyLock::new(Default::default);
+
+fn passwords() -> MutexGuard<'static, HashMap<PathBuf, String>> {
+    PASSWORDS.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+fn password_key(path: &Path) -> PathBuf {
+    path.canonicalize().unwrap_or_else(|_| path.to_path_buf())
+}
+
 /// One open PDF. `!Send` (it holds a `Retained<PDFDocument>`): never move it across threads.
 pub struct PdfDoc {
     doc: Retained<PDFDocument>,
@@ -42,24 +56,45 @@ pub struct PdfDoc {
 
 impl PdfDoc {
     pub fn open(path: &Path) -> Result<Self, PdfError> {
+        let doc = Self::load(path)?;
+        // SAFETY: plain getter on a live document.
+        if unsafe { doc.isLocked() } {
+            let known = passwords().get(&password_key(path)).cloned();
+            if !known.is_some_and(|p| Self::unlock_loaded(&doc, &p)) {
+                return Err(PdfError::Locked);
+            }
+        }
+        Ok(Self { doc, path: path.into() })
+    }
+
+    /// PDFKit's document for the file, which may still be locked.
+    fn load(path: &Path) -> Result<Retained<PDFDocument>, PdfError> {
         if !path.is_file() {
             return Err(PdfError::Open(path.into()));
         }
         let url = NSURL::fileURLWithPath(&NSString::from_str(&path.to_string_lossy()));
         // SAFETY: `url` is a valid file URL; PDFDocument has no thread affinity, it is only !Send.
-        let doc = unsafe { PDFDocument::initWithURL(PDFDocument::alloc(), &url) }
-            .ok_or_else(|| PdfError::Open(path.into()))?;
-        // SAFETY: plain getter on a live document.
-        if unsafe { doc.isLocked() } {
-            return Err(PdfError::Locked);
-        }
-        Ok(Self { doc, path: path.into() })
+        unsafe { PDFDocument::initWithURL(PDFDocument::alloc(), &url) }.ok_or_else(|| PdfError::Open(path.into()))
+    }
+
+    fn unlock_loaded(doc: &PDFDocument, password: &str) -> bool {
+        // SAFETY: a live document and a valid string.
+        unsafe { doc.unlockWithPassword(&NSString::from_str(password)) }
     }
 
     /// Try `password` on a locked file. When it opens it, later `open` calls in this process
     /// open the file without asking. Nothing is written to disk.
     pub fn unlock(path: &Path, password: &str) -> Result<bool, PdfError> {
-        todo!("unlock {} with a {}-byte password", path.display(), password.len())
+        let doc = Self::load(path)?;
+        // SAFETY: plain getter on a live document.
+        if !unsafe { doc.isLocked() } {
+            return Ok(true);
+        }
+        let unlocked = Self::unlock_loaded(&doc, password);
+        if unlocked {
+            passwords().insert(password_key(path), password.to_owned());
+        }
+        Ok(unlocked)
     }
 
     pub fn path(&self) -> &Path {

@@ -12,6 +12,8 @@ mod config;
 #[cfg(target_os = "macos")]
 mod menu;
 #[cfg(target_os = "macos")]
+mod password;
+#[cfg(target_os = "macos")]
 mod shell;
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 mod stats;
@@ -168,11 +170,14 @@ mod app {
             }
         }
 
-        fn try_open(&self, path: PathBuf) -> Result<Retained<CanvasView>, String> {
-            let (window, canvas) = crate::window::make_document_window(self.mtm(), &path)?;
+        /// None when the user cancels the password prompt.
+        fn try_open(&self, path: PathBuf) -> Result<Option<Retained<CanvasView>>, String> {
+            let Some((window, canvas)) = crate::window::make_document_window(self.mtm(), &path)? else {
+                return Ok(None);
+            };
             window.setDelegate(Some(ProtocolObject::from_ref(self)));
             self.ivars().windows.borrow_mut().push((window, canvas.clone()));
-            Ok(canvas)
+            Ok(Some(canvas))
         }
     }
 
@@ -190,7 +195,8 @@ mod app {
     pub fn open_path_at(path: PathBuf, at: Option<quire_core::Pos>, asking: &CanvasView) {
         let Some(d) = DELEGATE.with(|d| d.borrow().clone()) else { return };
         match d.try_open(path) {
-            Ok(canvas) => {
+            Ok(None) => {}
+            Ok(Some(canvas)) => {
                 if let Some(p) = at {
                     canvas.restore_at(p);
                 }

@@ -24,6 +24,7 @@ PDFKit handles the PDFs, AppKit the window, and wgpu on Metal the drawing. See
 - Dark mode by recoloring pages on the GPU, with built-in themes
 - Two-page mode, rotation, and split view with two panes
 - Highlights that you can export to Markdown
+- Opens password-protected PDFs; the password is kept in memory only, never saved
 - Reloads automatically when the PDF changes, which is handy for LaTeX and Typst builds
 - Remembers your place, zoom and marks in each file
 - A plain-text config file that is reloaded live

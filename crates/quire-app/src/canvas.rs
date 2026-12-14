@@ -526,12 +526,16 @@ impl CanvasView {
                     let (dirs, pdfs) = dir_entries(&dir);
                     self.send(Event::Dir { dir, dirs, pdfs });
                 }
-                Effect::OpenSplit(path) => match crate::window::read_pages(&path) {
-                    Ok(pages) => {
-                        let id = shell::with(|s| s.open_doc(path.clone()));
-                        self.ivars().state.borrow_mut().split_docs.push(id);
-                        self.send(Event::SplitOpened(quire_core::Document { id, path, pages }));
-                    }
+                Effect::OpenSplit(path) => match crate::password::unlock_if_locked(self.mtm(), &path) {
+                    Ok(true) => match crate::window::read_pages(&path) {
+                        Ok(pages) => {
+                            let id = shell::with(|s| s.open_doc(path.clone()));
+                            self.ivars().state.borrow_mut().split_docs.push(id);
+                            self.send(Event::SplitOpened(quire_core::Document { id, path, pages }));
+                        }
+                        Err(e) => self.send(Event::Error(e)),
+                    },
+                    Ok(false) => {}
                     Err(e) => self.send(Event::Error(e)),
                 },
                 Effect::CloseDoc(id) => {

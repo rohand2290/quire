@@ -3,10 +3,17 @@
 /// Ask for passwords until one unlocks the file (true) or the user gives up (false). `ask` is
 /// told whether the last password was wrong; `attempt` tries one.
 pub fn ask_until_unlocked<E>(
-    ask: impl FnMut(bool) -> Option<String>,
-    attempt: impl FnMut(&str) -> Result<bool, E>,
+    mut ask: impl FnMut(bool) -> Option<String>,
+    mut attempt: impl FnMut(&str) -> Result<bool, E>,
 ) -> Result<bool, E> {
-    todo!()
+    let mut wrong = false;
+    while let Some(password) = ask(wrong) {
+        if attempt(&password)? {
+            return Ok(true);
+        }
+        wrong = true;
+    }
+    Ok(false)
 }
 
 #[cfg(test)]

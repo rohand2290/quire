@@ -25,10 +25,13 @@ pub fn read_pages(path: &Path) -> Result<Vec<PageInfo>, String> {
         .map_err(|e| format!("{}: {e}", path.display()))
 }
 
-pub fn make_document_window(
-    mtm: MainThreadMarker,
-    path: &Path,
-) -> Result<(Retained<NSWindow>, Retained<CanvasView>), String> {
+pub type DocumentWindow = (Retained<NSWindow>, Retained<CanvasView>);
+
+/// None when the file is locked and the user cancels the password prompt.
+pub fn make_document_window(mtm: MainThreadMarker, path: &Path) -> Result<Option<DocumentWindow>, String> {
+    if !crate::password::unlock_if_locked(mtm, path)? {
+        return Ok(None);
+    }
     let pages = read_pages(path)?;
     log::debug!("pdf read ({} pages) at {:.0} ms", pages.len(), crate::since_start_ms());
     let first = pages[0].clone();
@@ -71,5 +74,5 @@ pub fn make_document_window(
     window.makeFirstResponder(Some(&canvas));
     window.center();
     window.makeKeyAndOrderFront(None);
-    Ok((window, canvas))
+    Ok(Some((window, canvas)))
 }
