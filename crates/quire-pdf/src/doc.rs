@@ -56,6 +56,12 @@ impl PdfDoc {
         Ok(Self { doc, path: path.into() })
     }
 
+    /// Try `password` on a locked file. When it opens it, later `open` calls in this process
+    /// open the file without asking. Nothing is written to disk.
+    pub fn unlock(path: &Path, password: &str) -> Result<bool, PdfError> {
+        todo!("unlock {} with a {}-byte password", path.display(), password.len())
+    }
+
     pub fn path(&self) -> &Path {
         &self.path
     }

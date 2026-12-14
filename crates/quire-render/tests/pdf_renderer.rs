@@ -35,3 +35,15 @@ fn errors_for_unopened_docs_bad_pages_and_bad_files() {
     r.close(1);
     assert!(r.render(TileKey { doc: 1, page: 0, scale_milli: 1000, col: 0, row: 0 }).is_err());
 }
+
+#[test]
+fn a_worker_renders_a_file_unlocked_elsewhere() {
+    let path = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("worker-locked.pdf");
+    std::fs::copy(fixture("locked.pdf"), &path).unwrap();
+    quire_pdf::PdfDoc::unlock(&path, "quire").unwrap();
+    let mut r = PdfRenderer::default();
+
+    let opened = r.open(1, &path);
+
+    assert_eq!(opened, Ok(()));
+}

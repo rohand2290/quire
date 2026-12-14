@@ -19,6 +19,8 @@ mod stats;
 mod store;
 #[cfg(target_os = "macos")]
 mod text;
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+mod unlock;
 #[cfg(target_os = "macos")]
 mod watch;
 #[cfg(target_os = "macos")]
