@@ -2,6 +2,7 @@
 
 use quire_input::{Key, KeyPress};
 
+use crate::layout::DocLayout;
 use crate::{App, Effect, Link, LinkTarget, PageIndex};
 
 #[derive(Clone, Debug, Default)]
@@ -163,8 +164,13 @@ impl App {
 
     /// A rect in displayed page points to document space (logical px), `[x, y, w, h]`.
     pub(crate) fn page_rect_to_doc(&self, i: usize, page: PageIndex, r: crate::RectF) -> [f64; 4] {
+        self.page_rect_in(&self.layout(i), i, page, r)
+    }
+
+    /// `page_rect_to_doc` with view `i`'s layout already built: building it takes time in
+    /// proportion to the page count, so callers with many rects do it once.
+    pub(crate) fn page_rect_in(&self, l: &DocLayout, i: usize, page: PageIndex, r: crate::RectF) -> [f64; 4] {
         let v = &self.views[i];
-        let l = self.layout(i);
         let (Some(p), Some(info)) =
             (l.pages.get(page as usize), self.doc(v.doc).and_then(|d| d.pages.get(page as usize)))
         else {

@@ -1,6 +1,7 @@
 //! Search: the query goes to the shell, matches come back as page rects, and the core moves
 //! between them and draws them.
 
+use crate::layout::DocLayout;
 use crate::{App, DocId, Effect, PageIndex, RectF};
 
 #[derive(Clone, Debug)]
@@ -79,14 +80,15 @@ impl App {
         let s = self.search.as_ref()?;
         let top = self.views[i].scroll.1 - 0.5;
         let page = self.current_page(i) as PageIndex;
-        // Each look at a match's place lays the document out, so skip pages that cannot
-        // qualify. Two-page rows share a top, hence `page + 1`.
+        let l = self.layout(i);
+        let y = |h: usize| self.hit_in(&l, i, h)[1];
+        // Skip pages that cannot qualify. Two-page rows share a top, hence `page + 1`.
         if s.backward {
             let end = s.hits.partition_point(|h| h.0 <= page + 1);
-            (0..end).rev().find(|&h| self.hit_doc(i, h)[1] < top).or(s.done.then(|| s.hits.len() - 1))
+            (0..end).rev().find(|&h| y(h) < top).or(s.done.then(|| s.hits.len() - 1))
         } else {
             let start = s.hits.partition_point(|h| h.0 < page);
-            (start..s.hits.len()).find(|&h| self.hit_doc(i, h)[1] >= top).or(s.done.then_some(0))
+            (start..s.hits.len()).find(|&h| y(h) >= top).or(s.done.then_some(0))
         }
     }
 
@@ -117,10 +119,10 @@ impl App {
     }
 
     /// Match `h`'s rect in document space (logical px), `[x, y, w, h]`.
-    fn hit_doc(&self, i: usize, h: usize) -> [f64; 4] {
+    fn hit_in(&self, l: &DocLayout, i: usize, h: usize) -> [f64; 4] {
         let Some(s) = &self.search else { return [0.0; 4] };
         let (page, r) = s.hits[h];
-        self.page_rect_to_doc(i, page, r)
+        self.page_rect_in(l, i, page, r)
     }
 
     /// Make match `h` current and bring it into view (a jump), near the top but keeping its
@@ -130,12 +132,13 @@ impl App {
         if let Some(s) = &mut self.search {
             s.current = Some(h);
         }
-        let [x, y, w, hh] = self.hit_doc(i, h);
+        let l = self.layout(i);
+        let [x, y, w, hh] = self.hit_in(&l, i, h);
         let (vw, vh) = (self.views[i].viewport.0 as f64, self.views[i].viewport.1 as f64);
         let (sx, sy) = self.views[i].scroll;
         if y < sy || y + hh > sy + vh {
             let page = self.search.as_ref().map_or(0, |s| s.hits[h].0 as usize);
-            let page_top = self.layout(i).pages.get(page).map_or(0.0, |p| p[1]);
+            let page_top = l.pages.get(page).map_or(0.0, |p| p[1]);
             self.views[i].scroll.1 = (y - vh / 8.0).max(page_top.min(y));
         }
         if x < sx || x + w > sx + vw {
@@ -156,9 +159,15 @@ impl App {
         let (ox, oy) = self.pane_origin(i);
         let normal = self.config.color("highlight-color");
         let active = self.config.color("highlight-active-color");
-        (0..s.hits.len())
+        // Only the matches on pages in view: they are in page order.
+        let pages = self.visible_pages(i);
+        let (Some(&top), Some(&bottom)) = (pages.first(), pages.last()) else { return vec![] };
+        let start = s.hits.partition_point(|h| h.0 < top);
+        let end = s.hits.partition_point(|h| h.0 <= bottom);
+        let l = self.layout(i);
+        (start..end)
             .filter_map(|h| {
-                let [x, y, w, hh] = self.hit_doc(i, h);
+                let [x, y, w, hh] = self.hit_in(&l, i, h);
                 let (x, y) = (x - sx, y - sy);
                 if x + w < 0.0 || y + hh < 0.0 || x > vw || y > vh {
                     return None;
