@@ -25,6 +25,12 @@ impl App {
         vec![Effect::Search { doc, query: query.into() }]
     }
 
+    /// Where the shell starts reading for the search just asked for: the page at the top
+    /// of the view, and whether to go backward.
+    pub fn search_start(&self) -> (PageIndex, bool) {
+        todo!()
+    }
+
     pub(crate) fn search_results(
         &mut self,
         doc: DocId,

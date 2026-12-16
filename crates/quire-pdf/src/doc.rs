@@ -312,6 +312,18 @@ impl PdfDoc {
         out
     }
 
+    /// The matches of `find`, one at a time: from page `from` onward (or back), then the
+    /// rest, wrapping around. Stops when `found` returns false.
+    pub fn find_each(
+        &self,
+        _query: &str,
+        _from: PageIndex,
+        _backward: bool,
+        _found: &mut dyn FnMut(PageIndex, RectF) -> bool,
+    ) {
+        todo!()
+    }
+
     /// Render one tile of the displayed page as tightly packed RGBA, row 0 at the top.
     pub fn render_tile(&self, i: PageIndex, scale: f64, t: &TileRect) -> Result<Vec<u8>, PdfError> {
         let page = self.page(i)?;

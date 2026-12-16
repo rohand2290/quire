@@ -261,7 +261,14 @@ pub enum Event {
         doc: DocId,
         bounds: Vec<(PageIndex, Option<RectF>)>,
     },
-    /// Matches for a search the core asked for, in displayed page points, in document order.
+    /// Some matches for a search still running, in displayed page points; a batch covers
+    /// whole or part pages, and batches come outward from `App::search_start`.
+    SearchPartial {
+        doc: DocId,
+        query: String,
+        hits: Vec<(PageIndex, RectF)>,
+    },
+    /// The last matches of a search (all of them when none came before): it is finished.
     SearchResults {
         doc: DocId,
         query: String,
@@ -362,7 +369,8 @@ pub enum Effect {
         doc: DocId,
         pages: Vec<PageIndex>,
     },
-    /// Find `query` in the document (smart case) and answer with `Event::SearchResults`.
+    /// Find `query` in the document (smart case) and answer with `Event::SearchPartial` batches and
+    /// a final `Event::SearchResults`.
     Search {
         doc: DocId,
         query: String,

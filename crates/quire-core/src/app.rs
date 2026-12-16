@@ -357,6 +357,7 @@ impl App {
             Event::Key(k) => self.key(k, &mut fx),
             Event::Error(e) => self.notify_error(e, &mut fx),
             Event::DocReloaded { old, doc } => self.reload(old, doc, &mut fx),
+            Event::SearchPartial { .. } => todo!(),
             Event::SearchResults { doc, query, hits } => self.search_results(doc, &query, hits, &mut fx),
             Event::Links { doc, links } => self.links_arrived(doc, links, &mut fx),
             Event::Outline { doc, items } => self.outline_arrived(doc, items, &mut fx),
