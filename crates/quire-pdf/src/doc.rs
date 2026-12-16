@@ -3,14 +3,14 @@ use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, Mutex, MutexGuard, PoisonError};
 
 use objc2::AllocAnyThread;
-use objc2::rc::Retained;
+use objc2::rc::{Retained, autoreleasepool};
 use objc2_core_foundation::{CGPoint, CGRect, CGSize};
 use objc2_core_graphics::{
     CGBitmapContextCreate, CGColorSpace, CGContext, CGImageAlphaInfo, CGImageByteOrderInfo, CGInterpolationQuality,
     kCGColorSpaceSRGB,
 };
 use objc2_foundation::{NSRect, NSString, NSURL};
-use objc2_pdf_kit::{PDFDisplayBox, PDFDocument, PDFOutline, PDFPage};
+use objc2_pdf_kit::{PDFDisplayBox, PDFDocument, PDFOutline, PDFPage, PDFSelection};
 use quire_core::{OutlineItem, PageIndex, PageInfo, RectF};
 
 use crate::coords::map_to_display;
@@ -293,21 +293,12 @@ impl PdfDoc {
         if query.is_empty() {
             return vec![];
         }
-        let options = if query.chars().any(char::is_uppercase) {
-            objc2_foundation::NSStringCompareOptions::empty()
-        } else {
-            objc2_foundation::NSStringCompareOptions::CaseInsensitiveSearch
-        };
+        let options = Self::search_options(query);
         // SAFETY: a plain synchronous search on a live document.
         let found = unsafe { self.doc.findString_withOptions(&NSString::from_str(query), options) };
         let mut out = Vec::with_capacity(found.count());
         for sel in found.iter() {
-            // SAFETY: plain getters on a selection PDFKit just returned.
-            for page in unsafe { sel.pages() }.iter() {
-                let i = unsafe { self.doc.indexForPage(&page) } as PageIndex;
-                let r = unsafe { sel.boundsForPage(&page) };
-                out.push((i, Self::to_display(&page, r)));
-            }
+            out.extend(self.selection_hits(&sel));
         }
         out
     }
@@ -316,12 +307,83 @@ impl PdfDoc {
     /// rest, wrapping around. Stops when `found` returns false.
     pub fn find_each(
         &self,
-        _query: &str,
-        _from: PageIndex,
-        _backward: bool,
-        _found: &mut dyn FnMut(PageIndex, RectF) -> bool,
+        query: &str,
+        from: PageIndex,
+        backward: bool,
+        found: &mut dyn FnMut(PageIndex, RectF) -> bool,
     ) {
-        todo!()
+        if query.is_empty() {
+            return;
+        }
+        let needle = NSString::from_str(query);
+        let mut options = Self::search_options(query);
+        if backward {
+            options |= objc2_foundation::NSStringCompareOptions::BackwardsSearch;
+        }
+        // PDFKit searches from a selection: take the character just before page `from`
+        // (just after it, going back). With none there, one pass covers everything.
+        let start = if backward {
+            (from + 1..self.page_count()).find_map(|p| self.edge_char(p, false))
+        } else {
+            (0..from).rev().find_map(|p| self.edge_char(p, true))
+        };
+        let wraps = start.is_some();
+        let mut pass = |mut at: Option<Retained<PDFSelection>>, wrapped: bool| loop {
+            let go_on = autoreleasepool(|_| {
+                // SAFETY: a live document, a valid string and a selection of this document.
+                let next = unsafe { self.doc.findString_fromSelection_withOptions(&needle, at.as_deref(), options) };
+                let sel = next?;
+                let hits = self.selection_hits(&sel);
+                // The second pass ends where the first one began.
+                let met = |&(p, _): &(PageIndex, RectF)| if backward { p <= from } else { p >= from };
+                if wrapped && hits.first().is_some_and(met) {
+                    return None;
+                }
+                at = Some(sel);
+                Some(hits.into_iter().all(|(p, r)| found(p, r)))
+            });
+            match go_on {
+                Some(true) => {}
+                other => return other.is_none(),
+            }
+        };
+        if pass(start, false) && wraps {
+            pass(None, true);
+        }
+    }
+
+    /// The first (or `last`) character of page `p` as a selection; None for a page without text.
+    fn edge_char(&self, p: PageIndex, last: bool) -> Option<Retained<PDFSelection>> {
+        let page = self.page(p).ok()?;
+        // SAFETY: plain getter on a live page.
+        let n = unsafe { page.numberOfCharacters() };
+        let at = if last { n.checked_sub(1)? } else { 0 };
+        if n == 0 {
+            return None;
+        }
+        // SAFETY: the range is one character inside the page.
+        unsafe { page.selectionForRange(objc2_foundation::NSRange::new(at, 1)) }
+    }
+
+    /// Smart case: a query with no capitals ignores case.
+    fn search_options(query: &str) -> objc2_foundation::NSStringCompareOptions {
+        if query.chars().any(char::is_uppercase) {
+            objc2_foundation::NSStringCompareOptions::empty()
+        } else {
+            objc2_foundation::NSStringCompareOptions::CaseInsensitiveSearch
+        }
+    }
+
+    /// A match as (page, displayed rect), one for each page it is on.
+    fn selection_hits(&self, sel: &PDFSelection) -> Vec<(PageIndex, RectF)> {
+        // SAFETY: plain getters on a selection PDFKit just returned.
+        unsafe { sel.pages() }
+            .iter()
+            .map(|page| {
+                let i = unsafe { self.doc.indexForPage(&page) } as PageIndex;
+                (i, Self::to_display(&page, unsafe { sel.boundsForPage(&page) }))
+            })
+            .collect()
     }
 
     /// Render one tile of the displayed page as tightly packed RGBA, row 0 at the top.

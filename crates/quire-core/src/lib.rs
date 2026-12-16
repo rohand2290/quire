@@ -262,7 +262,9 @@ pub enum Event {
         bounds: Vec<(PageIndex, Option<RectF>)>,
     },
     /// Some matches for a search still running, in displayed page points; a batch covers
-    /// whole or part pages, and batches come outward from `App::search_start`.
+    /// whole or part pages, and batches come outward from `App::search_start`. Hits are in
+    /// the order met, so a backward search sends the later ones first (here and in the
+    /// `SearchResults` that ends it).
     SearchPartial {
         doc: DocId,
         query: String,

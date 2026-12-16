@@ -3,6 +3,8 @@
 
 use std::cell::{Cell, OnceCell, RefCell};
 use std::ptr::NonNull;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use objc2::rc::Retained;
@@ -23,6 +25,13 @@ use crate::bench::Bench;
 use crate::chrome::Backdrop;
 use crate::shell::{self, SURFACE_FORMAT};
 use crate::text::TextRaster;
+
+/// The least time between two batches of search matches.
+const SEARCH_BATCH: Duration = Duration::from_millis(100);
+
+fn ms_since(t: Instant) -> f64 {
+    t.elapsed().as_secs_f64() * 1000.0
+}
 
 /// Replace the system clipboard's contents with `text`.
 fn copy_to_clipboard(text: &str) {
@@ -107,6 +116,8 @@ pub struct CanvasState {
     /// SHA-256 of the file as opened: highlights are kept by content, so they follow a moved
     /// or renamed file.
     hash: Option<String>,
+    /// Counts searches, so that only the newest one's matches are used.
+    search_generation: Arc<AtomicU64>,
     /// The canvas color and backdrop the window was last painted with, and the
     /// button and title bar settings.
     chrome: Option<([f32; 4], Backdrop, bool, bool)>,
@@ -266,6 +277,7 @@ impl CanvasView {
             watcher: None,
             split_docs: Vec::new(),
             hash: None,
+            search_generation: Default::default(),
             chrome: None,
         };
         let ivars = CanvasIvars {
@@ -573,31 +585,56 @@ impl CanvasView {
         }
     }
 
-    /// Search on a background thread with its own PDFKit document (a long document takes a
-    /// while); the matches come back to this window on the main thread.
+    /// Search on a background thread with its own PDFKit document, outward from the page in
+    /// view. Matches come back to this window on the main thread as they are found. A newer
+    /// search stops this one.
     fn search(&self, doc: quire_core::DocId, query: String) {
-        let (canvas, path) = {
+        let (canvas, path, (from, backward), latest) = {
             let st = self.ivars().state.borrow();
-            (st.id, st.path.clone())
+            (st.id, st.path.clone(), st.app.search_start(), st.search_generation.clone())
         };
+        let mine = latest.fetch_add(1, Ordering::SeqCst) + 1;
         std::thread::spawn(move || {
-            let started = Instant::now();
-            let hits = match quire_pdf::PdfDoc::open(&path) {
-                Ok(d) => d.find(&query),
-                Err(e) => {
-                    log::error!("search: {e}");
-                    vec![]
+            objc2::rc::autoreleasepool(|_| {
+                let started = Instant::now();
+                let send = |hits: Vec<(u32, quire_core::RectF)>, done: bool| {
+                    let (query, latest) = (query.clone(), latest.clone());
+                    dispatch2::DispatchQueue::main().exec_async(move || {
+                        // Checked here too: an older search for the same words must not add
+                        // its matches to the newer one.
+                        if latest.load(Ordering::SeqCst) != mine {
+                            return;
+                        }
+                        if let Some(view) = shell::with(|s| s.canvas(canvas)) {
+                            view.send(if done {
+                                Event::SearchResults { doc, query, hits }
+                            } else {
+                                Event::SearchPartial { doc, query, hits }
+                            });
+                        }
+                    });
+                };
+                let mut batch = vec![];
+                let mut sent: Option<Instant> = None;
+                let mut count = 0;
+                match quire_pdf::PdfDoc::open(&path) {
+                    Ok(d) => d.find_each(&query, from, backward, &mut |page, rect| {
+                        batch.push((page, rect));
+                        count += 1;
+                        // The first match at once, then in batches so redraws stay few.
+                        if sent.is_none_or(|t| t.elapsed() >= SEARCH_BATCH) {
+                            if sent.is_none() {
+                                log::debug!("search {query:?}: first match in {:.0} ms", ms_since(started));
+                            }
+                            send(std::mem::take(&mut batch), false);
+                            sent = Some(Instant::now());
+                        }
+                        latest.load(Ordering::SeqCst) == mine
+                    }),
+                    Err(e) => log::error!("search: {e}"),
                 }
-            };
-            log::debug!(
-                "search {query:?}: {} matches in {:.0} ms",
-                hits.len(),
-                started.elapsed().as_secs_f64() * 1000.0
-            );
-            dispatch2::DispatchQueue::main().exec_async(move || {
-                if let Some(view) = shell::with(|s| s.canvas(canvas)) {
-                    view.send(Event::SearchResults { doc, query, hits });
-                }
+                log::debug!("search {query:?}: {count} matches in {:.0} ms", ms_since(started));
+                send(batch, true);
             });
         });
     }

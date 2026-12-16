@@ -11,6 +11,10 @@ pub struct Search {
     pub backward: bool,
     pub hits: Vec<(PageIndex, RectF)>,
     pub current: Option<usize>,
+    /// The page the shell started reading at.
+    pub from: PageIndex,
+    /// Every match has arrived.
+    pub done: bool,
 }
 
 impl App {
@@ -21,52 +25,86 @@ impl App {
             return vec![];
         }
         let doc = self.views[i].doc;
-        self.search = Some(Search { doc, query: query.into(), backward, hits: vec![], current: None });
+        let from = self.current_page(i) as PageIndex;
+        self.search =
+            Some(Search { doc, query: query.into(), backward, hits: vec![], current: None, from, done: false });
         vec![Effect::Search { doc, query: query.into() }]
     }
 
     /// Where the shell starts reading for the search just asked for: the page at the top
     /// of the view, and whether to go backward.
     pub fn search_start(&self) -> (PageIndex, bool) {
-        todo!()
+        self.search.as_ref().map_or((0, false), |s| (s.from, s.backward))
     }
 
-    pub(crate) fn search_results(
+    /// Matches from the shell; `done` with the last of them.
+    pub(crate) fn search_batch(
         &mut self,
         doc: DocId,
         query: &str,
         hits: Vec<(PageIndex, RectF)>,
+        done: bool,
         fx: &mut Vec<Effect>,
     ) {
         let Some(i) = self.focused_index() else { return };
-        let Some(s) = self.search.as_mut().filter(|s| s.doc == doc && s.query == query) else { return };
-        if hits.is_empty() {
-            self.search = None;
-            self.notify_error(format!("pattern not found: {query}"), fx);
+        let Some(s) = self.search.as_mut().filter(|s| s.doc == doc && s.query == query && !s.done) else { return };
+        // Keep the matches in document order. A backward search meets a page's last match
+        // first, so each new one goes in front of its page's others.
+        for hit in hits {
+            let backward = s.backward;
+            let k = s.hits.partition_point(|h| h.0 < hit.0 || (!backward && h.0 == hit.0));
+            s.hits.insert(k, hit);
+            if let Some(c) = s.current.as_mut().filter(|c| **c >= k) {
+                *c += 1;
+            }
+        }
+        s.done = done;
+        if s.hits.is_empty() {
+            if done {
+                self.search = None;
+                self.notify_error(format!("pattern not found: {query}"), fx);
+            }
             return;
         }
-        s.hits = hits;
-        let backward = s.backward;
+        if s.current.is_none()
+            && let Some(first) = self.first_hit(i)
+        {
+            self.go_hit(i, first);
+        }
+    }
+
+    /// The match a new search goes to: the first after the top of the view (the last before
+    /// it for `?`), wrapping around only once every match is in.
+    fn first_hit(&self, i: usize) -> Option<usize> {
+        let s = self.search.as_ref()?;
         let top = self.views[i].scroll.1 - 0.5;
-        let ys: Vec<f64> =
-            (0..self.search.as_ref().map_or(0, |s| s.hits.len())).map(|h| self.hit_doc(i, h)[1]).collect();
-        let first = if backward {
-            ys.iter().rposition(|&y| y < top).unwrap_or(ys.len() - 1)
+        let page = self.current_page(i) as PageIndex;
+        // Each look at a match's place lays the document out, so skip pages that cannot
+        // qualify. Two-page rows share a top, hence `page + 1`.
+        if s.backward {
+            let end = s.hits.partition_point(|h| h.0 <= page + 1);
+            (0..end).rev().find(|&h| self.hit_doc(i, h)[1] < top).or(s.done.then(|| s.hits.len() - 1))
         } else {
-            ys.iter().position(|&y| y >= top).unwrap_or(0)
-        };
-        self.go_hit(i, first);
+            let start = s.hits.partition_point(|h| h.0 < page);
+            (start..s.hits.len()).find(|&h| self.hit_doc(i, h)[1] >= top).or(s.done.then_some(0))
+        }
     }
 
     /// `n` (`forward`) and `N`: the next match in the search's direction, or against it.
     pub(crate) fn step_search(&mut self, forward: bool, count: u32) -> Result<Vec<Effect>, String> {
         let Some(i) = self.focused_index() else { return Ok(vec![]) };
-        let Some(s) = self.search.as_ref().filter(|s| !s.hits.is_empty()) else {
+        let Some(s) = self.search.as_ref() else {
             return Err("no search: type /pattern first".into());
         };
         let n = s.hits.len() as i64;
         let step = if forward != s.backward { 1 } else { -1 } * count.max(1) as i64;
         let raw = s.current.unwrap_or(0) as i64 + step;
+        // Until every match is in, there is no end to wrap around from.
+        if !s.done && (s.current.is_none() || raw < 0 || raw >= n) {
+            let mut fx = vec![];
+            self.notify("still searching".into(), false, &mut fx);
+            return Ok(fx);
+        }
         let next = raw.rem_euclid(n) as usize;
         self.go_hit(i, next);
         let mut fx = vec![];
@@ -131,9 +169,10 @@ impl App {
             .collect()
     }
 
-    /// `2/17` while a search has matches.
+    /// `2/17` while a search has matches; `2/17+` while more may come.
     pub(crate) fn search_count(&self) -> Option<String> {
         let s = self.search.as_ref().filter(|s| !s.hits.is_empty())?;
-        Some(format!("{}/{}", s.current.map_or(0, |c| c + 1), s.hits.len()))
+        let more = if s.done { "" } else { "+" };
+        Some(format!("{}/{}{more}", s.current.map_or(0, |c| c + 1), s.hits.len()))
     }
 }
