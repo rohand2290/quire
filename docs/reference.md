@@ -39,6 +39,9 @@ A count before a key repeats it, or for `G` picks the page.
 | `Esc` | Clear pending keys and messages |
 | `q` | Quit |
 | Trackpad scroll, mouse wheel, pinch | Scroll, zoom around the cursor |
+| Drag; double-click; triple-click | Select text; a word; a line (then `y` or Cmd-C copies, `h<letter>` highlights) |
+| Shift-click | Extend the selection |
+| Click a link | Follow it (a jump, so `Ctrl-o` comes back) |
 | Cmd-= / Cmd-- / Cmd-0, Cmd-1 / Cmd-2 | Zoom in / out / 100 %, fit width / fit page |
 | Cmd-O, Cmd-W, Cmd-Q | Open, close, quit |
 
@@ -67,7 +70,7 @@ Typed after `:`, and usable as the target of any `map` line.
 | `abort` | Clear pending keys, messages and search highlights |
 | `adjust width\|page\|text\|none` | Fit mode |
 | `bmark <name>`, `blist`, `bdelete <name>` | Add, list (and go to), remove a bookmark |
-| `copy` | Copy the selected lines' text to the clipboard |
+| `copy` | Copy the selected text to the clipboard |
 | `focus_inputbar [text]` | Open the inputbar with `text` typed (`:`, `/` or `?` first) |
 | `export_highlights` | Write this document's highlights to `<name>-highlights.md` |
 | `focus_next` | The other pane |

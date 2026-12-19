@@ -101,6 +101,8 @@ Common keys:
 | `R` | Reload the PDF |
 | `gr` | Reading ruler |
 | `v` then `y` | Select lines and copy them |
+| Drag, then Cmd-C | Select text with the mouse and copy it |
+| Click a link | Follow it |
 | `Ctrl-w v` | Split view |
 | `o` | Recent files |
 | `:` | Command line |

@@ -298,6 +298,7 @@ impl App {
                 | Event::RestoreState(_)
                 | Event::Scroll { .. }
                 | Event::Magnify { .. }
+                | Event::MouseDown { .. }
         ) {
             self.close_peek();
         }
@@ -460,7 +461,7 @@ impl App {
             return;
         }
         // `h` in a line selection takes a color letter instead of scrolling.
-        if self.visual.is_some()
+        if (self.visual.is_some() || self.has_mouse_selection())
             && k.key == quire_input::Key::Char('h')
             && !k.mods.ctrl
             && !k.mods.cmd

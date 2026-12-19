@@ -226,9 +226,25 @@ impl PdfDoc {
     }
 
     /// The box of every character on the page (displayed points), by character index;
-    /// zero-sized for characters PDFKit gives no box.
-    pub fn char_boxes(&self, _i: PageIndex) -> Vec<RectF> {
-        todo!()
+    /// zero-sized for characters PDFKit gives no box and for line breaks, which PDFKit puts
+    /// on the next line.
+    pub fn char_boxes(&self, i: PageIndex) -> Vec<RectF> {
+        let Ok(page) = self.page(i) else { return vec![] };
+        // SAFETY: plain getters on a live page; every index is below numberOfCharacters.
+        let n = unsafe { page.numberOfCharacters() };
+        let (crop, rot) = Self::crop_and_rotation(&page);
+        // Character indexes count UTF-16 units, as NSString does.
+        let text: Vec<u16> = Self::page_text(&page).encode_utf16().collect();
+        let breaks = |k: usize| text.get(k).is_some_and(|&c| c == u16::from(b'\n') || c == u16::from(b'\r'));
+        (0..n)
+            .map(|k| {
+                let r = unsafe { page.characterBoundsAtIndex(k as isize) };
+                if breaks(k) || r.size.width <= 0.0 || r.size.height <= 0.0 {
+                    return RectF::default();
+                }
+                map_to_display(crop, rot, [r.origin.x, r.origin.y, r.size.width, r.size.height])
+            })
+            .collect()
     }
 
     /// Where raster images are drawn on the page (displayed points).

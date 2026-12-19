@@ -69,7 +69,10 @@ impl App {
         self.refs_requested.retain(|(d, _)| *d != old);
         self.images.retain(|(d, _), _| *d != old);
         self.images_requested.retain(|(d, _)| *d != old);
+        self.chars.retain(|(d, _), _| *d != old);
+        self.chars_requested.retain(|(d, _)| *d != old);
         self.visual = None;
+        self.mouse = None;
         self.ruler = None;
         for (i, p) in kept {
             self.views[i].doc = new;

@@ -17,6 +17,7 @@ impl App {
         if self.ruler.is_none() {
             fx = self.toggle_ruler();
         }
+        self.mouse = None;
         self.visual = Some(Visual { anchor: None });
         self.anchor_visual();
         fx
@@ -54,6 +55,9 @@ impl App {
 
     /// `h<letter>` in a selection: save it, one highlight per page.
     pub(crate) fn save_highlight(&mut self, color: char) -> Vec<Effect> {
+        if self.visual.is_none() {
+            return self.save_mouse_highlight(color);
+        }
         let Some(i) = self.focused_index() else { return vec![] };
         let doc = self.views[i].doc;
         let Some(((p0, _), (p1, _))) = self.selection() else { return vec![] };
@@ -80,6 +84,11 @@ impl App {
 
     /// `y` / `:copy`: the selected lines' text to the clipboard, ending the selection.
     pub(crate) fn copy_selection(&mut self) -> Result<Vec<Effect>, String> {
+        if self.visual.is_none()
+            && let Some(fx) = self.copy_mouse_selection()
+        {
+            return Ok(fx);
+        }
         let i = self.focused_index().ok_or("nothing selected")?;
         let doc = self.views[i].doc;
         let ((p0, _), (p1, _)) = self.selection().ok_or("nothing selected")?;
@@ -107,22 +116,19 @@ impl App {
         self.highlights.insert(doc, list);
     }
 
-    /// Ask for the lines of visible pages that have highlights to draw.
+    /// Ask for the lines and character boxes of visible pages that have highlights to draw.
     pub(crate) fn want_highlight_lines(&mut self) -> Vec<Effect> {
-        let mut fx = vec![];
+        let mut wanted = vec![];
         for i in self.pane_views() {
             let doc = self.views[i].doc;
             let Some(list) = self.highlights.get(&doc) else { continue };
             for page in self.visible_pages(i) {
-                if list.iter().any(|h| h.page == page)
-                    && !self.lines.contains_key(&(doc, page))
-                    && self.lines_requested.insert((doc, page))
-                {
-                    fx.push(Effect::FindLines { doc, page });
+                if list.iter().any(|h| h.page == page) {
+                    wanted.push((doc, page));
                 }
             }
         }
-        fx
+        wanted.into_iter().flat_map(|(doc, page)| self.want_page_text(doc, page)).collect()
     }
 
     /// Saved highlights over their lines, then the selection, for the focused pane.
@@ -138,13 +144,18 @@ impl App {
         for page in self.visible_pages(i) {
             let Some(lines) = self.lines.get(&(doc, page)) else { continue };
             for h in self.highlights.get(&doc).into_iter().flatten().filter(|h| h.page == page) {
-                for l in lines.iter().filter(|l| l.start < h.start + h.len && h.start < l.start + l.len) {
-                    out.push(rect(page, l.rect, highlight_color(h.color)));
+                for r in self.range_rects(doc, page, &(h.start..h.start + h.len)) {
+                    out.push(rect(page, r, highlight_color(h.color)));
                 }
             }
             let sel = self.config.color("highlight-color");
             for k in self.selected_lines(doc, page) {
                 out.push(rect(page, lines[k].rect, sel));
+            }
+            if let Some(r) = self.mouse_range(doc, page) {
+                for r in self.range_rects(doc, page, &r) {
+                    out.push(rect(page, r, sel));
+                }
             }
         }
         out
