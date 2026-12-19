@@ -197,6 +197,23 @@ define_class!(
             self.send_hover(ev.locationInWindow(), ev.modifierFlags());
         }
 
+        #[unsafe(method(mouseDown:))]
+        fn mouse_down(&self, ev: &NSEvent) {
+            let at = self.point_of(ev);
+            let shift = ev.modifierFlags().contains(NSEventModifierFlags::Shift);
+            self.send(Event::MouseDown { at, clicks: ev.clickCount().max(1) as u32, shift });
+        }
+
+        #[unsafe(method(mouseDragged:))]
+        fn mouse_dragged(&self, ev: &NSEvent) {
+            self.send(Event::MouseDrag { at: self.point_of(ev) });
+        }
+
+        #[unsafe(method(mouseUp:))]
+        fn mouse_up(&self, ev: &NSEvent) {
+            self.send(Event::MouseUp { at: self.point_of(ev) });
+        }
+
         #[unsafe(method(flagsChanged:))]
         fn flags_changed(&self, ev: &NSEvent) {
             if let Some(w) = self.window() {
@@ -406,6 +423,12 @@ impl CanvasView {
         self.addTrackingArea(&area);
     }
 
+    /// Where a mouse event happened, in view px from the top-left corner.
+    fn point_of(&self, ev: &NSEvent) -> (f32, f32) {
+        let p = self.convertPoint_fromView(ev.locationInWindow(), None);
+        (p.x as f32, p.y as f32)
+    }
+
     fn send_hover(&self, in_window: objc2_foundation::NSPoint, flags: objc2_app_kit::NSEventModifierFlags) {
         let p = self.convertPoint_fromView(in_window, None);
         let cmd = flags.contains(objc2_app_kit::NSEventModifierFlags::Command);
@@ -557,6 +580,10 @@ impl CanvasView {
                 Effect::FindLines { doc, page } => {
                     let lines = self.with_pdf(|pdf| pdf.lines(page)).unwrap_or_default();
                     self.send(Event::Lines { doc, page, lines });
+                }
+                Effect::FindChars { doc, page } => {
+                    let boxes = self.with_pdf(|pdf| pdf.char_boxes(page)).unwrap_or_default();
+                    self.send(Event::Chars { doc, page, boxes });
                 }
                 Effect::SaveHighlight(h) => {
                     let hash = self.ivars().state.borrow().hash.clone();

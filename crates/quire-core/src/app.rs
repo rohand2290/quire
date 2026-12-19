@@ -124,6 +124,11 @@ pub struct App {
     /// Raster image areas per page (displayed points), for image-preserving recolor.
     pub(crate) images: std::collections::HashMap<(DocId, crate::PageIndex), Vec<RectF>>,
     pub(crate) images_requested: HashSet<(DocId, crate::PageIndex)>,
+    /// A selection made with the mouse.
+    pub(crate) mouse: Option<crate::mouse::MouseSel>,
+    /// Character boxes per (document, page), read on demand for mouse selection.
+    pub(crate) chars: std::collections::HashMap<(DocId, crate::PageIndex), Vec<RectF>>,
+    pub(crate) chars_requested: HashSet<(DocId, crate::PageIndex)>,
 }
 
 /// A spot on a page, as fractions of the page's width and height, used to keep the reader's
@@ -186,6 +191,9 @@ impl App {
             hover_at: None,
             images: Default::default(),
             images_requested: Default::default(),
+            mouse: None,
+            chars: Default::default(),
+            chars_requested: Default::default(),
         }
     }
 
@@ -290,6 +298,7 @@ impl App {
                 | Event::RestoreState(_)
                 | Event::Scroll { .. }
                 | Event::Magnify { .. }
+                | Event::MouseDown { .. }
         ) {
             self.close_peek();
         }
@@ -368,6 +377,10 @@ impl App {
             Event::Message(m) => self.notify(m, false, &mut fx),
             Event::Refs { doc, refs } => self.refs_arrived(doc, refs, &mut fx),
             Event::Hover { at, cmd } => fx.extend(self.hover(at, cmd)),
+            Event::MouseDown { at, clicks, shift } => fx.extend(self.mouse_down(at, clicks, shift)),
+            Event::MouseDrag { at } => fx.extend(self.mouse_drag(at)),
+            Event::MouseUp { at } => self.mouse_up(at, &mut fx),
+            Event::Chars { doc, page, boxes } => self.chars_arrived(doc, page, boxes),
             Event::Images { doc, images } => {
                 for (p, rects) in images {
                     self.images_requested.remove(&(doc, p));
@@ -448,7 +461,7 @@ impl App {
             return;
         }
         // `h` in a line selection takes a color letter instead of scrolling.
-        if self.visual.is_some()
+        if (self.visual.is_some() || self.has_mouse_selection())
             && k.key == quire_input::Key::Char('h')
             && !k.mods.ctrl
             && !k.mods.cmd
