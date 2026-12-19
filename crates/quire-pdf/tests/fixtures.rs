@@ -237,6 +237,40 @@ fn lines_are_text_line_boxes_in_reading_order() {
 }
 
 #[test]
+fn char_boxes_cover_every_character_of_the_page_lines() {
+    let doc = open("text-paper.pdf");
+    let lines = doc.lines(0);
+
+    let boxes = doc.char_boxes(0);
+
+    let last = lines.iter().map(|l| l.start + l.len).max().unwrap();
+    assert!(boxes.len() >= last as usize, "{} boxes for {last} characters", boxes.len());
+}
+
+#[test]
+fn char_boxes_of_a_line_run_left_to_right_inside_it() {
+    let doc = open("text-paper.pdf");
+    let line = doc.lines(0).remove(0);
+
+    let boxes = doc.char_boxes(0);
+
+    let own: Vec<_> =
+        boxes[line.start as usize..(line.start + line.len) as usize].iter().filter(|b| b.w > 0.0).copied().collect();
+    let r = line.rect;
+    let inside = |b: &quire_core::RectF| b.x >= r.x - 0.5 && b.x + b.w <= r.x + r.w + 0.5 && b.y + b.h / 2.0 > r.y;
+    assert!(own.len() > 3 && own.windows(2).all(|w| w[0].x <= w[1].x) && own.iter().all(inside), "{line:?}\n{own:?}");
+}
+
+#[test]
+fn char_boxes_are_empty_on_a_page_without_text() {
+    let doc = open("scanned-pset.pdf");
+
+    let boxes = doc.char_boxes(0);
+
+    assert!(boxes.is_empty());
+}
+
+#[test]
 fn refs_find_citations_figures_equations_and_theorems_with_targets() {
     let doc = open("text-paper.pdf");
     let last = doc.page_count() - 1;

@@ -558,6 +558,7 @@ impl CanvasView {
                     let lines = self.with_pdf(|pdf| pdf.lines(page)).unwrap_or_default();
                     self.send(Event::Lines { doc, page, lines });
                 }
+                Effect::FindChars { .. } => todo!(),
                 Effect::SaveHighlight(h) => {
                     let hash = self.ivars().state.borrow().hash.clone();
                     if let Some(hash) = hash {

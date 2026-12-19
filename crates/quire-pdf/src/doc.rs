@@ -225,6 +225,12 @@ impl PdfDoc {
             .collect()
     }
 
+    /// The box of every character on the page (displayed points), by character index;
+    /// zero-sized for characters PDFKit gives no box.
+    pub fn char_boxes(&self, _i: PageIndex) -> Vec<RectF> {
+        todo!()
+    }
+
     /// Where raster images are drawn on the page (displayed points).
     pub fn image_rects(&self, i: PageIndex) -> Vec<RectF> {
         let Ok(page) = self.page(i) else { return vec![] };

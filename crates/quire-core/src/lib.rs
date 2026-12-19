@@ -10,6 +10,7 @@ mod hints;
 mod images;
 mod input;
 pub mod layout;
+mod mouse;
 mod nav;
 mod panes;
 mod peek;
@@ -322,6 +323,28 @@ pub enum Event {
         at: (f32, f32),
         cmd: bool,
     },
+    /// The primary button went down at `at` (window px). `clicks` counts quick clicks in a
+    /// row: 2 selects a word, 3 a line. With `shift`, the selection is extended instead.
+    MouseDown {
+        at: (f32, f32),
+        clicks: u32,
+        shift: bool,
+    },
+    /// The pointer moved with the button down (window px).
+    MouseDrag {
+        at: (f32, f32),
+    },
+    /// The button came up (window px).
+    MouseUp {
+        at: (f32, f32),
+    },
+    /// The box of every character on a page (displayed points), by PDFKit character index,
+    /// as `TextLine::start` counts them; zero-sized for characters without one.
+    Chars {
+        doc: DocId,
+        page: PageIndex,
+        boxes: Vec<RectF>,
+    },
     /// The document's saved highlights.
     Highlights {
         doc: DocId,
@@ -404,6 +427,11 @@ pub enum Effect {
     OpenUrl(String),
     /// Read a page's text lines and answer with `Event::Lines`.
     FindLines {
+        doc: DocId,
+        page: PageIndex,
+    },
+    /// Read the boxes of a page's characters and answer with `Event::Chars`.
+    FindChars {
         doc: DocId,
         page: PageIndex,
     },
