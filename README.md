@@ -1,20 +1,19 @@
-<img src="assets/icon.svg" alt="Quire logo" width="96">
+# Quire [![CI](https://github.com/rohand2290/quire/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/rohand2290/quire/actions/workflows/ci.yml)
 
-# Quire
-
-[![CI](https://github.com/rohand2290/quire/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/rohand2290/quire/actions/workflows/ci.yml)
-![Platform: macOS 14+](https://img.shields.io/badge/platform-macOS%2014%2B-lightgrey)
-![Rust 2024](https://img.shields.io/badge/rust-2024%20edition-orange)
-![License: GPL v3 or later](https://img.shields.io/badge/license-GPL--3.0--or--later-blue)
+<img src="assets/icon.svg" alt="Quire logo" width="240" align="right">
 
 A fast, keyboard-driven PDF reader for macOS, written in Rust. It has a minimal window
 and vim keys, plus tools for reading papers and problem sets: reference previews, a
 reading ruler, split view and highlights.
 
-![Quire showing a two-column paper in dark mode](docs/screenshot.png)
-
 PDFKit handles the PDFs, AppKit the window, and wgpu on Metal the drawing. See
 [ARCHITECTURE.md](ARCHITECTURE.md) for how the crates fit together.
+
+![Platform: macOS 14+](https://img.shields.io/badge/platform-macOS%2014%2B-lightgrey)
+![Rust 2024](https://img.shields.io/badge/rust-2024%20edition-orange)
+![License: GPL v3 or later](https://img.shields.io/badge/license-GPL--3.0--or--later-blue)
+
+![Quire showing a two-column paper in dark mode](docs/screenshot.png)
 
 ## Features
 
