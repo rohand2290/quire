@@ -111,7 +111,7 @@
 
   /* Intro */
   .intro h1 {
-    margin: 22px 0 0;
+    margin: 0;
     font-size: clamp(44px, 7vw, 72px);
     font-weight: 700;
     line-height: 1;
@@ -251,7 +251,6 @@
     .files a[aria-current="true"] { color: var(--love); }
     .files a[aria-current="true"]::before { content: none; }
     .side-foot { margin: 0; }
-    .side-foot .label { display: none; }
     main { padding-top: 32px; }
     .stack { grid-template-columns: 1fr 1fr; }
     .stack div:nth-child(3) { padding-left: 0; border-left: 0; }
@@ -286,14 +285,12 @@
       </ul>
     </nav>
     <div class="side-foot">
-      <p class="label">GPL v3 or later</p>
       <button class="theme" id="theme" type="button" aria-label="Toggle light and dark theme">theme: <span id="theme-name">dark</span></button>
     </div>
   </aside>
 
   <main id="top">
     <div class="intro">
-      <p class="label">PDF reader · macOS 14+ · Written in Rust</p>
       <h1>quire<span class="cursor" aria-hidden="true"></span></h1>
       <p class="lede"><strong>Quire</strong> is a fast PDF reader you drive from the keyboard. It has vim keys, dark mode drawn on the GPU, and tools for reading papers and problem sets: reference previews, a reading ruler, split view and highlights.</p>
       <div class="actions">
