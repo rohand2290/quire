@@ -1,6 +1,6 @@
 # Architecture
 
-This document gives a high-level overview of how Quire is put together: which crate does
+This document describes how Quire is put together: which crate does
 what, how a key press becomes pixels, and the rules that keep the pieces apart. For API
 details, run `cargo doc --open`; every crate and most modules start with a `//!` comment
 that says what they are for.
@@ -146,7 +146,7 @@ work, tested on any platform.
   live. `watch.rs` watches each open PDF and reloads it in place when a LaTeX or Typst
   build rewrites it.
 - `store.rs`: opens the SQLite database in `~/Library/Application Support/Quire/`.
-  Failures are logged and never fatal: a reader that cannot remember is still a reader.
+  Failures are logged and never fatal, so Quire still opens PDFs without the database.
 
 The shell has no unit tests beyond its few pure helpers (`args.rs`, `chrome.rs`,
 `stats.rs`). It is covered by manual checks and by the benchmark mode in `bench.rs`
@@ -169,10 +169,9 @@ reports frame times and blank pages.
 
 ## Decisions
 
-- **PDFKit for PDFs:** Quire is a native macOS app first, not a cross-platform one, so
-  it uses the PDF engine built into macOS rather than a portable one such as pdfium or
-  MuPDF. Keeping every PDFKit call in `quire-pdf` is what keeps the rest of the code
-  portable.
+- **PDFKit for PDFs:** Quire is a native macOS app first, so it uses the PDF engine
+  built into macOS instead of a portable one such as pdfium or MuPDF. Every PDFKit call
+  stays in `quire-pdf`, which keeps the rest of the code portable.
 - **wgpu on Metal for drawing:** dark mode and themes recolor every page, and doing that
   in a GPU shader is cheap enough to run on each frame. So pages are drawn as textures on
   the GPU instead of with AppKit or Core Graphics.
@@ -183,5 +182,5 @@ reports frame times and blank pages.
   written on its own in a transaction, so it is safe without rewriting a whole file, even
   with several windows saving. And Quire can look up and search state across many
   documents without loading it all into memory.
-- **The zathura-style config format:** the quirerc follows zathura's zathurarc (`set`,
-  `map`, `include`), so it feels familiar to zathura users.
+- **The quirerc format:** the config is a list of `set`, `map` and `include` lines, a
+  format that users of other keyboard-driven readers will recognize.
