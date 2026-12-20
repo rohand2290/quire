@@ -38,3 +38,4 @@ Never edit or delete a test to make it pass. Ask me first.
 ## Don't
 - Don't add SyncTeX or editor integration.
 - Don't use zathura or sioyek names or branding.
+- Don't create branches. Work and commit on `main`.
