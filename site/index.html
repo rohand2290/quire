@@ -5,6 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Quire: a PDF reader for macOS, in Rust</title>
 <meta name="description" content="Quire is a fast, keyboard-driven PDF reader for macOS, written in Rust. Vim keys, GPU dark mode, reference previews, split view and highlights.">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="icon" href="favicon-32.png" sizes="32x32" type="image/png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:ital,wght@0,400;0,500;0,700;1,400&display=swap" rel="stylesheet">
@@ -83,7 +85,10 @@
     display: flex; flex-direction: column;
     padding: 48px 0 32px;
   }
-  .brand { color: var(--text); font-weight: 700; font-size: 18px; letter-spacing: -0.01em; }
+  .brand { display: inline-flex; align-items: center; gap: 10px; color: var(--text); font-weight: 700; font-size: 18px; letter-spacing: -0.01em; }
+  .brand svg { width: auto; height: 26px; }
+  .brand .q { fill: var(--accent); }
+  .brand .fold { fill: var(--accent); filter: brightness(0.7); }
   .brand:hover { text-decoration: none; }
   .brand span { color: var(--subtle); font-weight: 400; }
   .files { list-style: none; margin: 32px 0 0; padding: 0; font-size: 14px; }
@@ -269,7 +274,7 @@
 <body>
 <div class="shell">
   <aside class="side">
-    <a class="brand" href="#top">quire<span>/</span></a>
+    <a class="brand" href="#top"><svg viewBox="340 256 344 518" aria-hidden="true"><path class="q" fill-rule="evenodd" d="M592 262h88v444l-64 64h-24V588c-26 38-58 58-100 58-88 0-156-86-156-195s68-195 156-195c42 0 74 20 100 58zM509 322c-46 0-83 58-83 129s37 129 83 129 83-58 83-129-37-129-83-129z"/><path class="fold" d="M616 706h64l-64 64z"/></svg>quire<span>/</span></a>
     <nav aria-label="Sections">
       <ul class="files" id="files">
         <li><a href="#top" aria-current="true">README<span class="ext">.md</span></a></li>

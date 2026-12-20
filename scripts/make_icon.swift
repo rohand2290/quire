@@ -1,28 +1,20 @@
-// Draws Quire's original icon (a light page with text lines on a dark rounded square)
+// Rasterizes assets/icon.svg (the teal q with a folded corner on a dark rounded square)
 // and writes assets/Quire.icns. Run from the repo root: swift scripts/make_icon.swift
 import AppKit
 
+guard let svg = NSImage(contentsOfFile: "assets/icon.svg") else {
+    FileHandle.standardError.write("cannot read assets/icon.svg\n".data(using: .utf8)!)
+    exit(1)
+}
+
 func render(_ size: Int) -> Data {
-    let s = CGFloat(size)
     let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: size, pixelsHigh: size,
                                bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
                                colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
     NSGraphicsContext.saveGraphicsState()
     NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
-    let inset = s * 0.1
-    let bg = NSBezierPath(roundedRect: NSRect(x: inset, y: inset, width: s - 2 * inset, height: s - 2 * inset),
-                          xRadius: s * 0.18, yRadius: s * 0.18)
-    NSColor(srgbRed: 0x1d / 255.0, green: 0x20 / 255.0, blue: 0x21 / 255.0, alpha: 1).setFill()
-    bg.fill()
-    let page = NSRect(x: s * 0.3, y: s * 0.22, width: s * 0.4, height: s * 0.56)
-    NSColor(srgbRed: 0xeb / 255.0, green: 0xdb / 255.0, blue: 0xb2 / 255.0, alpha: 1).setFill()
-    NSBezierPath(roundedRect: page, xRadius: s * 0.02, yRadius: s * 0.02).fill()
-    NSColor(srgbRed: 0x45 / 255.0, green: 0x85 / 255.0, blue: 0x88 / 255.0, alpha: 1).setFill()
-    for i in 0..<5 {
-        let w = i == 4 ? page.width * 0.45 : page.width * 0.7
-        NSRect(x: page.minX + page.width * 0.15, y: page.maxY - s * 0.1 - CGFloat(i) * s * 0.075,
-               width: w, height: s * 0.03).fill()
-    }
+    NSGraphicsContext.current?.imageInterpolation = .high
+    svg.draw(in: NSRect(x: 0, y: 0, width: size, height: size))
     NSGraphicsContext.restoreGraphicsState()
     return rep.representation(using: .png, properties: [:])!
 }
