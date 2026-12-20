@@ -5,9 +5,9 @@
 ![Rust 2024](https://img.shields.io/badge/rust-2024%20edition-orange)
 ![License: GPL v3 or later](https://img.shields.io/badge/license-GPL--3.0--or--later-blue)
 
-A fast, keyboard-driven PDF reader for macOS, written in Rust. It has the minimal look
-and vim keys of zathura, plus sioyek-style tools for reading papers and problem sets:
-reference previews, a reading ruler, split view and highlights.
+A fast, keyboard-driven PDF reader for macOS, written in Rust. It has a minimal window
+and vim keys, plus tools for reading papers and problem sets: reference previews, a
+reading ruler, split view and highlights.
 
 ![Quire showing a two-column paper in dark mode](docs/screenshot.png)
 
@@ -24,7 +24,7 @@ PDFKit handles the PDFs, AppKit the window, and wgpu on Metal the drawing. See
 - Dark mode by recoloring pages on the GPU, with built-in themes
 - Two-page mode, rotation, and split view with two panes
 - Highlights that you can export to Markdown
-- Opens password-protected PDFs; the password is kept in memory only, never saved
+- Opens password-protected PDFs; the password stays in memory and is never saved
 - Reloads automatically when the PDF changes, which is handy for LaTeX and Typst builds
 - Remembers your place, zoom and marks in each file
 - A plain-text config file that is reloaded live
