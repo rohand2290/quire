@@ -1,3 +1,5 @@
+<img src="assets/icon.svg" alt="Quire logo" width="96">
+
 # Quire
 
 [![CI](https://github.com/rohand2290/quire/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/rohand2290/quire/actions/workflows/ci.yml)
